@@ -1,0 +1,15 @@
+fastapi
+uvicorn[standard]
+click
+pydantic
+pydantic-settings
+pymupdf
+trafilatura
+sentence-transformers
+qdrant-client
+rank-bm25
+httpx
+python-multipart
+aiofiles
+loguru
+python-dotenv
