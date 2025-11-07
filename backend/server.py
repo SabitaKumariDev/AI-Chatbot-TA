@@ -335,7 +335,7 @@ async def get_stats(database: AsyncIOMotorDatabase = Depends(get_db)):
         
         # Queries today
         today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-        queries_today = sum(1 for log in logs if datetime.fromisoformat(log['timestamp']) >= today_start)
+        queries_today = sum(1 for log in logs if datetime.fromisoformat(log['timestamp']).replace(tzinfo=timezone.utc) >= today_start)
         
         # Average latency
         avg_latency = sum(log['latency_ms'] for log in logs) / total_queries if total_queries > 0 else 0
