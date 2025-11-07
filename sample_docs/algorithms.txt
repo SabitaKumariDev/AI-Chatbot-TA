@@ -1,0 +1,116 @@
+Algorithms - Study Guide
+
+Sorting Algorithms
+
+1. Bubble Sort
+Time Complexity: O(n²)
+Space Complexity: O(1)
+Stable: Yes
+Method: Repeatedly swap adjacent elements if they are in wrong order
+
+2. Selection Sort
+Time Complexity: O(n²)
+Space Complexity: O(1)
+Stable: No
+Method: Find minimum element and place it at beginning
+
+3. Insertion Sort
+Time Complexity: O(n²) worst, O(n) best
+Space Complexity: O(1)
+Stable: Yes
+Method: Build sorted array one element at a time
+
+4. Merge Sort
+Time Complexity: O(n log n)
+Space Complexity: O(n)
+Stable: Yes
+Method: Divide and conquer - split, sort, merge
+
+5. Quick Sort
+Time Complexity: O(n log n) average, O(n²) worst
+Space Complexity: O(log n)
+Stable: No
+Method: Choose pivot, partition, recursively sort
+
+6. Heap Sort
+Time Complexity: O(n log n)
+Space Complexity: O(1)
+Stable: No
+Method: Build max heap, repeatedly extract maximum
+
+Searching Algorithms
+
+1. Linear Search
+Time Complexity: O(n)
+Method: Check each element sequentially
+Use case: Unsorted data, small datasets
+
+2. Binary Search
+Time Complexity: O(log n)
+Method: Divide and conquer on sorted array
+Requirement: Data must be sorted
+Pseudocode:
+  low = 0, high = n-1
+  while low <= high:
+    mid = (low + high) / 2
+    if arr[mid] == target: return mid
+    if arr[mid] < target: low = mid + 1
+    else: high = mid - 1
+  return -1
+
+Graph Algorithms
+
+1. Breadth-First Search (BFS)
+Time Complexity: O(V + E)
+Uses: Shortest path in unweighted graph, level-order traversal
+Data Structure: Queue
+
+2. Depth-First Search (DFS)
+Time Complexity: O(V + E)
+Uses: Detect cycles, topological sort, connected components
+Data Structure: Stack (or recursion)
+
+3. Dijkstra's Algorithm
+Time Complexity: O(V²) or O(E log V) with heap
+Uses: Shortest path in weighted graph with non-negative weights
+Method: Greedy approach using priority queue
+
+4. Bellman-Ford Algorithm
+Time Complexity: O(VE)
+Uses: Shortest path with negative weights, detect negative cycles
+
+5. Floyd-Warshall Algorithm
+Time Complexity: O(V³)
+Uses: All-pairs shortest paths
+Method: Dynamic programming
+
+Dynamic Programming
+
+Key Principles:
+1. Optimal substructure - optimal solution contains optimal solutions to subproblems
+2. Overlapping subproblems - same subproblems solved multiple times
+
+Classic Problems:
+- Fibonacci sequence
+- Longest Common Subsequence
+- 0/1 Knapsack
+- Matrix Chain Multiplication
+- Edit Distance
+
+Approaches:
+- Top-down (Memoization) - solve recursively, cache results
+- Bottom-up (Tabulation) - solve iteratively, fill table
+
+Greedy Algorithms
+
+Characteristics:
+- Make locally optimal choice at each step
+- Hope for global optimum
+- Not always correct, but efficient when applicable
+
+Examples:
+- Activity Selection
+- Huffman Coding
+- Prim's MST Algorithm
+- Kruskal's MST Algorithm
+- Fractional Knapsack

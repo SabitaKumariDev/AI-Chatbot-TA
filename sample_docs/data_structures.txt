@@ -1,0 +1,69 @@
+Data Structures - Lecture Notes
+
+Chapter 1: Arrays and Lists
+
+Arrays are contiguous memory locations that store elements of the same data type.
+Advantages:
+- Fast random access O(1)
+- Cache-friendly due to locality of reference
+- Simple implementation
+
+Disadvantages:
+- Fixed size in static arrays
+- Expensive insertions and deletions O(n)
+
+Linked Lists
+A linked list is a linear data structure where elements are stored in nodes.
+Each node contains data and a reference to the next node.
+
+Types of Linked Lists:
+1. Singly Linked List - each node points to the next node
+2. Doubly Linked List - each node points to both next and previous nodes
+3. Circular Linked List - last node points back to the first node
+
+Chapter 2: Stacks and Queues
+
+Stack: LIFO (Last In First Out) data structure
+Operations:
+- Push: Add element to top O(1)
+- Pop: Remove element from top O(1)
+- Peek: View top element O(1)
+
+Applications: Expression evaluation, backtracking, function call management
+
+Queue: FIFO (First In First Out) data structure
+Operations:
+- Enqueue: Add element to rear O(1)
+- Dequeue: Remove element from front O(1)
+- Front: View front element O(1)
+
+Applications: BFS traversal, job scheduling, print queue management
+
+Chapter 3: Binary Search Trees
+
+A Binary Search Tree (BST) is a node-based binary tree with the following properties:
+- Left subtree contains nodes with keys less than parent
+- Right subtree contains nodes with keys greater than parent
+- Both subtrees are also BSTs
+
+Operations:
+- Search: O(log n) average, O(n) worst
+- Insert: O(log n) average, O(n) worst
+- Delete: O(log n) average, O(n) worst
+
+Balanced BSTs (AVL, Red-Black trees) guarantee O(log n) operations.
+
+Chapter 4: Hash Tables
+
+Hash tables use a hash function to map keys to array indices.
+Key operations are O(1) average case:
+- Insert
+- Delete
+- Search
+
+Collision Resolution:
+1. Chaining - store multiple elements at same index using linked list
+2. Open Addressing - find next available slot (linear probing, quadratic probing)
+
+Load Factor = n/m where n is number of elements and m is table size.
+Rehashing needed when load factor exceeds threshold (typically 0.75).
