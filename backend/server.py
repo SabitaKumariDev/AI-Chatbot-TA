@@ -250,9 +250,10 @@ async def ingest_url(
 # Query endpoint
 @api_router.post("/ask", response_model=QueryResponse)
 async def ask_question(
-    query: QueryRequest,
+    question: str = Form(...),
     user_email: str = Form(...),
     user_role: str = Form("student"),
+    k_results: Optional[int] = Form(None),
     database: AsyncIOMotorDatabase = Depends(get_db)
 ):
     """
@@ -262,8 +263,8 @@ async def ask_question(
         start_time = time.time()
         
         # Retrieve relevant chunks
-        k_results = query.k_results or int(os.environ.get('K_RESULTS', 8))
-        retrieved_chunks = retriever.retrieve(query.question, k=k_results)
+        k = k_results or int(os.environ.get('K_RESULTS', 8))
+        retrieved_chunks = retriever.retrieve(question, k=k)
         
         # Generate answer
         answer, citations = generator.generate_answer(query.question, retrieved_chunks)
