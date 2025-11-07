@@ -243,10 +243,10 @@ app/
 
 ## 🐛 Troubleshooting
 
-### Qdrant connection failed
-- Ensure Docker containers are running: `docker-compose ps`
-- Check Qdrant logs: `docker logs classroom_rag_qdrant`
-- Verify port 6333 is not in use
+### ChromaDB issues
+- ChromaDB uses local disk storage in `./data/chroma`
+- Ensure write permissions for the directory
+- Check disk space availability
 
 ### MongoDB connection failed
 - Check MongoDB container: `docker logs classroom_rag_mongodb`
