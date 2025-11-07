@@ -73,14 +73,21 @@ $ curl http://localhost:8001/api/health
 
 ## 🎯 What Works Perfectly
 
-1. **Document Upload**
+1. **React Frontend**
+   - Modern UI with shadcn/ui components
+   - Login/Registration with professor/student roles
+   - Real-time chat interface
+   - Document management with delete functionality
+   - Admin dashboard
+
+2. **Document Upload**
    ```bash
    curl -X POST http://localhost:8001/api/ingest/upload \
      -F "file=@document.pdf" \
      -F "user_email=user@example.com"
    ```
 
-2. **Question Answering**
+3. **Question Answering**
    ```bash
    curl -X POST http://localhost:8001/api/ask \
      -d "question=What is a binary tree?" \
@@ -88,16 +95,17 @@ $ curl http://localhost:8001/api/health
      -d "user_role=student"
    ```
 
-3. **Web Ingestion**
+4. **Web Ingestion**
    ```bash
    curl -X POST http://localhost:8001/api/ingest/web \
      -d "url=https://example.com/article" \
      -d "user_email=user@example.com"
    ```
 
-4. **Admin Functions**
+5. **Admin Functions**
    - View statistics
    - List documents
+   - Delete individual documents (professors only)
    - Reset knowledge base
 
 ## 🚀 Next Steps
