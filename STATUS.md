@@ -111,16 +111,7 @@ $ curl http://localhost:8001/api/health
 ## 🚀 Next Steps
 
 ### Immediate (for production use)
-1. **Frontend Option A**: Fix Gradio compatibility
-   - Try Gradio 4.x instead of 5.x
-   - Or simplify component structure
-
-2. **Frontend Option B**: Build React frontend
-   - Use provided API endpoints
-   - Refer to API_GUIDE.md
-   - Template already includes React setup
-
-3. **Ollama Integration** (5 minutes)
+1. **Ollama Integration** (5 minutes)
    - Install: `curl https://ollama.ai/install.sh | sh`
    - Pull model: `ollama pull llama3:8b-instruct`
    - Update `backend/rag/generator.py` with Ollama API calls
