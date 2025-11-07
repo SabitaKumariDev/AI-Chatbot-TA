@@ -120,11 +120,11 @@ sudo supervisorctl status
 # Restart backend
 sudo supervisorctl restart backend
 
-# Restart Gradio frontend
-sudo supervisorctl restart gradio
+# Restart React frontend
+sudo supervisorctl restart frontend
 
 # Restart both
-sudo supervisorctl restart backend gradio
+sudo supervisorctl restart backend frontend
 ```
 
 ### View Logs
@@ -133,9 +133,9 @@ sudo supervisorctl restart backend gradio
 tail -f /var/log/supervisor/backend.err.log
 tail -f /var/log/supervisor/backend.out.log
 
-# Gradio logs
-tail -f /var/log/supervisor/gradio.err.log
-tail -f /var/log/supervisor/gradio.out.log
+# Frontend logs
+tail -f /var/log/supervisor/frontend.err.log
+tail -f /var/log/supervisor/frontend.out.log
 ```
 
 ## \ud83d\udc1b Common Issues
