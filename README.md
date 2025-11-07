@@ -77,10 +77,9 @@ A free-to-use Retrieval-Augmented Generation (RAG) chatbot for classrooms. Uploa
    python gradio_app.py
    ```
 
-7. **Access the application**
+6. **Access the application**
    - Gradio UI: http://localhost:7860
    - FastAPI Docs: http://localhost:8001/docs
-   - Qdrant UI: http://localhost:6333/dashboard
 
 ## 📖 Usage Guide
 
