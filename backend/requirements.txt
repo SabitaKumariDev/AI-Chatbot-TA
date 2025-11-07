@@ -30,8 +30,6 @@ flatbuffers==25.9.23
 fsspec==2025.10.0
 google-auth==2.43.0
 googleapis-common-protos==1.72.0
-gradio==5.1.0
-gradio_client==1.4.0
 grpcio==1.76.0
 h11==0.16.0
 h2==4.3.0
