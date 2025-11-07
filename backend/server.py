@@ -267,7 +267,7 @@ async def ask_question(
         retrieved_chunks = retriever.retrieve(question, k=k)
         
         # Generate answer
-        answer, citations = generator.generate_answer(query.question, retrieved_chunks)
+        answer, citations = generator.generate_answer(question, retrieved_chunks)
         
         # Create response
         response = QueryResponse(
@@ -279,7 +279,7 @@ async def ask_question(
         # Log query
         latency_ms = (time.time() - start_time) * 1000
         query_log = QueryLog(
-            question=query.question,
+            question=question,
             answer=answer,
             user_id=user_email,
             user_role=user_role,
