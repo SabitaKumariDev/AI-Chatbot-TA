@@ -281,8 +281,8 @@ with gr.Blocks(title="ClassroomRAG - Free AI Chatbot", theme=gr.themes.Soft()) a
             clear_btn = gr.Button("Clear Chat")
     
     # Event handlers
-    login_btn.click(login, inputs=[login_email, login_password], outputs=[login_status, auth_section])
-    reg_btn.click(register, inputs=[reg_email, reg_password, reg_name, reg_role], outputs=[reg_status, auth_section])
+    login_btn.click(login, inputs=[login_email, login_password], outputs=[login_status])
+    reg_btn.click(register, inputs=[reg_email, reg_password, reg_name, reg_role], outputs=[reg_status])
     
     upload_btn.click(upload_document, inputs=[file_upload], outputs=[upload_status])
     url_btn.click(ingest_url, inputs=[url_input], outputs=[url_status])
