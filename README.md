@@ -232,13 +232,18 @@ app/
 │   │   └── web_parser.py
 │   └── rag/                   # RAG components
 │       ├── embeddings.py      # Sentence transformers
-│       ├── vector_store.py    # Qdrant client
+│       ├── vector_store.py    # ChromaDB client
 │       ├── chunker.py         # Text chunking
 │       ├── retriever.py       # Hybrid retrieval
 │       └── generator.py       # LLM generation
 ├── frontend/
-│   └── gradio_app.py          # Gradio UI
-├── docker-compose.yml         # Docker services
+│   ├── src/
+│   │   ├── App.js             # Main React component
+│   │   ├── App.css            # Application styles
+│   │   └── components/ui/     # shadcn/ui components
+│   ├── package.json           # Node dependencies
+│   └── .env                   # Frontend config
+├── docker-compose.yml         # Docker services (optional)
 └── README.md                  # This file
 ```
 
