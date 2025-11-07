@@ -138,8 +138,7 @@ MONGO_URL="mongodb://localhost:27017"
 DB_NAME="classroom_rag_db"
 
 # Vector Store
-QDRANT_HOST="localhost"
-QDRANT_PORT="6333"
+CHROMA_PERSIST_DIR="./data/chroma"
 
 # RAG Settings
 CHUNK_SIZE="800"              # Characters per chunk
