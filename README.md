@@ -41,8 +41,9 @@ A free-to-use Retrieval-Augmented Generation (RAG) chatbot for classrooms. Uploa
 
 ### Prerequisites
 
-- Docker & Docker Compose
 - Python 3.9+
+- Node.js 16+ (for React frontend)
+- MongoDB (included in template)
 - 4GB+ RAM recommended
 
 ### Installation
@@ -59,26 +60,32 @@ A free-to-use Retrieval-Augmented Generation (RAG) chatbot for classrooms. Uploa
    pip install -r requirements.txt
    ```
 
-3. **Configure environment variables**
+3. **Install Frontend dependencies**
+   ```bash
+   cd frontend
+   yarn install
+   ```
+
+4. **Configure environment variables**
    ```bash
    # backend/.env is already configured
    # MongoDB and ChromaDB paths are pre-configured
    ```
 
-4. **Start the FastAPI backend**
+5. **Start the FastAPI backend**
    ```bash
    # From /app/backend
    uvicorn server:app --host 0.0.0.0 --port 8001 --reload
    ```
 
-5. **Start the Gradio frontend**
+6. **Start the React frontend**
    ```bash
    # From /app/frontend
-   python gradio_app.py
+   yarn start
    ```
 
-6. **Access the application**
-   - Gradio UI: http://localhost:7860
+7. **Access the application**
+   - React UI: http://localhost:3000
    - FastAPI Docs: http://localhost:8001/docs
 
 ## 📖 Usage Guide
