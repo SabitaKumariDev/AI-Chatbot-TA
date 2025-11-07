@@ -53,12 +53,7 @@ A free-to-use Retrieval-Augmented Generation (RAG) chatbot for classrooms. Uploa
    cd classroom-rag
    ```
 
-2. **Start Docker services (Qdrant + MongoDB)**
-   ```bash
-   docker-compose up -d
-   ```
-
-3. **Install Python dependencies**
+2. **Install Python dependencies**
    ```bash
    cd backend
    pip install -r requirements.txt
