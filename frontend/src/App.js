@@ -318,7 +318,16 @@ function App() {
             <h1 className="text-2xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
               🎓 ClassroomRAG
             </h1>
-            <p className="text-sm text-gray-600">Welcome, {user.full_name} ({user.role})</p>
+            <div className="flex items-center gap-2">
+              <p className="text-sm text-gray-600">Welcome, {user.full_name}</p>
+              <span className={`px-2 py-0.5 text-xs rounded-full ${
+                user.role === 'professor' 
+                  ? 'bg-purple-100 text-purple-800 font-semibold' 
+                  : 'bg-blue-100 text-blue-800'
+              }`}>
+                {user.role === 'professor' ? '👨‍🏫 Professor' : '👨‍🎓 Student'}
+              </span>
+            </div>
           </div>
           <Button onClick={() => setUser(null)} variant="outline">Logout</Button>
         </div>
