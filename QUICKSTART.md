@@ -143,11 +143,11 @@ tail -f /var/log/supervisor/frontend.out.log
 ### Issue: "Not found in provided materials"
 **Solution**: Make sure documents are uploaded first. Check "List Documents" in admin panel.
 
-### Issue: Gradio interface not loading
+### Issue: React interface not loading
 **Solution**: 
 ```bash
-sudo supervisorctl status gradio
-sudo supervisorctl restart gradio
+sudo supervisorctl status frontend
+sudo supervisorctl restart frontend
 ```
 
 ### Issue: Backend API error
