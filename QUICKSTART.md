@@ -4,7 +4,7 @@
 
 ### Current Status
 \u2705 Backend API: Running on port 8001
-\u2705 Gradio Frontend: Running on port 7860  
+\u2705 React Frontend: Running on port 3000  
 \u2705 MongoDB: Running locally
 \u2705 ChromaDB: Embedded vector store
 
