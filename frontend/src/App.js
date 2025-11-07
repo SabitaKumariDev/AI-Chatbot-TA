@@ -418,13 +418,23 @@ function App() {
                 ) : (
                   <div className="space-y-2">
                     {documents.map((doc, idx) => (
-                      <div key={idx} className="p-3 border rounded-lg flex justify-between items-center">
-                        <div>
+                      <div key={idx} className="p-3 border rounded-lg flex justify-between items-center" data-testid={`document-${idx}`}>
+                        <div className="flex-1">
                           <p className="font-medium">{doc.filename}</p>
                           <p className="text-sm text-gray-500">
                             {doc.source_type} • {doc.total_chunks} chunks • {doc.status}
                           </p>
                         </div>
+                        {user.role === 'professor' && (
+                          <Button 
+                            variant="destructive" 
+                            size="sm"
+                            onClick={() => handleDeleteDocument(doc.id, doc.filename)}
+                            data-testid={`delete-doc-${idx}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        )}
                       </div>
                     ))}
                   </div>
