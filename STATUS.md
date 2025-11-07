@@ -171,7 +171,9 @@ Included sample documents in `/app/sample_docs/`:
 - `backend/requirements.txt` - Dependencies (155 packages)
 
 **Frontend**:
-- `frontend/gradio_app.py` - Gradio interface (has compatibility issue)
+- `frontend/src/App.js` - React application (main interface)
+- `frontend/src/App.css` - Application styles
+- `frontend/src/components/ui/` - shadcn/ui component library
 
 **Documentation**:
 - `README.md` - Main documentation
