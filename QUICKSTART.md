@@ -10,7 +10,7 @@
 
 ### Access the Application
 
-**Gradio Interface**: http://localhost:7860
+**React Interface**: http://localhost:3000 (or use Preview button)
 **API Documentation**: http://localhost:8001/docs
 **Health Check**: http://localhost:8001/api/health
 
