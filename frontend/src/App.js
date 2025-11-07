@@ -1,52 +1,430 @@
-import { useEffect } from "react";
-import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import axios from "axios";
+import React, { useState } from 'react';
+import './App.css';
+import { Button } from './components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './components/ui/card';
+import { Input } from './components/ui/input';
+import { Label } from './components/ui/label';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs';
+import { Textarea } from './components/ui/textarea';
+import { toast, Toaster } from 'sonner';
+import { Upload, Send, BookOpen, Database, BarChart3, Trash2 } from 'lucide-react';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
+const API_URL = process.env.REACT_APP_BACKEND_URL + '/api';
 
-const Home = () => {
-  const helloWorldApi = async () => {
+function App() {
+  const [user, setUser] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [question, setQuestion] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [documents, setDocuments] = useState([]);
+  const [stats, setStats] = useState(null);
+
+  // Auth functions
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    const data = {
+      email: formData.get('email'),
+      password: formData.get('password'),
+      full_name: formData.get('fullName'),
+      role: formData.get('role')
+    };
+
     try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
+      const response = await fetch(`${API_URL}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      const result = await response.json();
+      if (response.ok) {
+        setUser(result.user);
+        toast.success(`Welcome ${result.user.full_name}!`);
+      } else {
+        toast.error(result.detail || 'Registration failed');
+      }
+    } catch (error) {
+      toast.error('Error: ' + error.message);
     }
   };
 
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    const data = {
+      email: formData.get('email'),
+      password: formData.get('password')
+    };
+
+    try {
+      const response = await fetch(`${API_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      const result = await response.json();
+      if (response.ok) {
+        setUser(result.user);
+        toast.success(`Welcome back ${result.user.full_name}!`);
+      } else {
+        toast.error(result.detail || 'Login failed');
+      }
+    } catch (error) {
+      toast.error('Error: ' + error.message);
+    }
+  };
+
+  // Upload document
+  const handleUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('user_email', user.email);
+
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/ingest/upload`, {
+        method: 'POST',
+        body: formData
+      });
+      const result = await response.json();
+      if (response.ok) {
+        toast.success(`${result.message} - ${result.chunks_created} chunks created`);
+      } else {
+        toast.error(result.detail || 'Upload failed');
+      }
+    } catch (error) {
+      toast.error('Error: ' + error.message);
+    }
+    setLoading(false);
+  };
+
+  // Ask question
+  const handleAsk = async (e) => {
+    e.preventDefault();
+    if (!question.trim()) return;
+
+    setLoading(true);
+    setMessages([...messages, { role: 'user', content: question }]);
+
+    try {
+      const formData = new URLSearchParams();
+      formData.append('question', question);
+      formData.append('user_email', user.email);
+      formData.append('user_role', user.role);
+
+      const response = await fetch(`${API_URL}/ask`, {
+        method: 'POST',
+        body: formData
+      });
+      const result = await response.json();
+      
+      if (response.ok) {
+        let answer = result.answer;
+        if (result.citations && result.citations.length > 0) {
+          answer += '\n\n📚 Citations:\n';
+          result.citations.forEach((cit, idx) => {
+            answer += `${idx + 1}. ${formatCitation(cit)}\n`;
+          });
+        }
+        setMessages(prev => [...prev, { role: 'assistant', content: answer }]);
+      } else {
+        toast.error(result.detail || 'Query failed');
+      }
+    } catch (error) {
+      toast.error('Error: ' + error.message);
+    }
+    setQuestion('');
+    setLoading(false);
+  };
+
+  const formatCitation = (citation) => {
+    if (citation.source_type === 'pdf') {
+      return `PDF: ${citation.filename}${citation.page_number ? `, p.${citation.page_number}` : ''}`;
+    } else if (citation.source_type === 'web') {
+      return `Web: ${citation.url}`;
+    } else {
+      return `${citation.source_type}: ${citation.filename || citation.url}`;
+    }
+  };
+
+  // Load documents
+  const loadDocuments = async () => {
+    try {
+      const response = await fetch(`${API_URL}/admin/documents`);
+      const result = await response.json();
+      setDocuments(result.documents || []);
+    } catch (error) {
+      toast.error('Error loading documents');
+    }
+  };
+
+  // Load stats
+  const loadStats = async () => {
+    try {
+      const response = await fetch(`${API_URL}/admin/stats`);
+      const result = await response.json();
+      setStats(result);
+    } catch (error) {
+      toast.error('Error loading stats');
+    }
+  };
+
+  // Reset database
+  const handleReset = async () => {
+    if (!window.confirm('Are you sure you want to reset the entire knowledge base?')) return;
+
+    try {
+      const formData = new URLSearchParams();
+      formData.append('user_email', user.email);
+      
+      const response = await fetch(`${API_URL}/admin/reset`, {
+        method: 'POST',
+        body: formData
+      });
+      const result = await response.json();
+      if (response.ok) {
+        toast.success('Knowledge base reset successfully');
+        setMessages([]);
+      } else {
+        toast.error(result.detail || 'Reset failed');
+      }
+    } catch (error) {
+      toast.error('Error: ' + error.message);
+    }
+  };
+
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-purple-50 flex items-center justify-center p-4">
+        <Toaster position="top-right" />
+        <Card className="w-full max-w-md">
+          <CardHeader>
+            <CardTitle className="text-3xl font-bold text-center bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+              🎓 ClassroomRAG
+            </CardTitle>
+            <CardDescription className="text-center">
+              Free AI Chatbot for Professors & Students
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Tabs defaultValue="login">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="login">Login</TabsTrigger>
+                <TabsTrigger value="register">Register</TabsTrigger>
+              </TabsList>
+              
+              <TabsContent value="login">
+                <form onSubmit={handleLogin} className="space-y-4">
+                  <div>
+                    <Label htmlFor="login-email">Email</Label>
+                    <Input id="login-email" name="email" type="email" placeholder="your@email.com" required />
+                  </div>
+                  <div>
+                    <Label htmlFor="login-password">Password</Label>
+                    <Input id="login-password" name="password" type="password" required />
+                  </div>
+                  <Button type="submit" className="w-full" data-testid="login-button">Login</Button>
+                </form>
+              </TabsContent>
+              
+              <TabsContent value="register">
+                <form onSubmit={handleRegister} className="space-y-4">
+                  <div>
+                    <Label htmlFor="reg-email">Email</Label>
+                    <Input id="reg-email" name="email" type="email" placeholder="your@email.com" required />
+                  </div>
+                  <div>
+                    <Label htmlFor="reg-password">Password</Label>
+                    <Input id="reg-password" name="password" type="password" required />
+                  </div>
+                  <div>
+                    <Label htmlFor="reg-name">Full Name</Label>
+                    <Input id="reg-name" name="fullName" placeholder="John Doe" required />
+                  </div>
+                  <div>
+                    <Label htmlFor="reg-role">Role</Label>
+                    <select id="reg-role" name="role" className="w-full p-2 border rounded" required>
+                      <option value="student">Student</option>
+                      <option value="professor">Professor</option>
+                    </select>
+                  </div>
+                  <Button type="submit" className="w-full" data-testid="register-button">Register</Button>
+                </form>
+              </TabsContent>
+            </Tabs>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
-    <div>
-      <header className="App-header">
-        <a
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-purple-50">
+      <Toaster position="top-right" />
+      
+      {/* Header */}
+      <div className="bg-white shadow-sm border-b">
+        <div className="max-w-7xl mx-auto px-4 py-4 flex justify-between items-center">
+          <div>
+            <h1 className="text-2xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+              🎓 ClassroomRAG
+            </h1>
+            <p className="text-sm text-gray-600">Welcome, {user.full_name} ({user.role})</p>
+          </div>
+          <Button onClick={() => setUser(null)} variant="outline">Logout</Button>
+        </div>
+      </div>
 
-function App() {
-  return (
-    <div className="App">
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
+      <div className="max-w-7xl mx-auto p-4">
+        <Tabs defaultValue="chat" className="space-y-4">
+          <TabsList className="grid w-full grid-cols-4">
+            <TabsTrigger value="chat"><Send className="w-4 h-4 mr-2" />Chat</TabsTrigger>
+            <TabsTrigger value="upload"><Upload className="w-4 h-4 mr-2" />Upload</TabsTrigger>
+            <TabsTrigger value="docs" onClick={loadDocuments}><BookOpen className="w-4 h-4 mr-2" />Documents</TabsTrigger>
+            {user.role === 'professor' && (
+              <TabsTrigger value="admin" onClick={loadStats}><BarChart3 className="w-4 h-4 mr-2" />Admin</TabsTrigger>
+            )}
+          </TabsList>
+
+          {/* Chat Tab */}
+          <TabsContent value="chat" data-testid="chat-tab">
+            <Card>
+              <CardHeader>
+                <CardTitle>Ask Questions</CardTitle>
+                <CardDescription>Get answers grounded in course materials with citations</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-4">
+                  <div className="h-96 overflow-y-auto border rounded-lg p-4 bg-gray-50 space-y-4" data-testid="chat-messages">
+                    {messages.length === 0 && (
+                      <p className="text-gray-400 text-center">No messages yet. Ask a question!</p>
+                    )}
+                    {messages.map((msg, idx) => (
+                      <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                        <div className={`max-w-3/4 p-3 rounded-lg ${
+                          msg.role === 'user' 
+                            ? 'bg-blue-600 text-white' 
+                            : 'bg-white border shadow-sm'
+                        }`}>
+                          <p className="whitespace-pre-wrap" data-testid={msg.role === 'assistant' ? 'answer-text' : 'question-text'}>
+                            {msg.content}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                    {loading && <p className="text-gray-500 text-center">Thinking...</p>}
+                  </div>
+                  
+                  <form onSubmit={handleAsk} className="flex gap-2">
+                    <Input
+                      value={question}
+                      onChange={(e) => setQuestion(e.target.value)}
+                      placeholder="Ask a question about the course materials..."
+                      disabled={loading}
+                      data-testid="question-input"
+                    />
+                    <Button type="submit" disabled={loading} data-testid="ask-button">
+                      <Send className="w-4 h-4" />
+                    </Button>
+                  </form>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Upload Tab */}
+          <TabsContent value="upload">
+            <Card>
+              <CardHeader>
+                <CardTitle>Upload Materials</CardTitle>
+                <CardDescription>Upload PDF, DOCX, PPTX, or TXT files</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div>
+                  <Label htmlFor="file-upload">Select File</Label>
+                  <Input
+                    id="file-upload"
+                    type="file"
+                    accept=".pdf,.docx,.pptx,.txt"
+                    onChange={handleUpload}
+                    disabled={loading}
+                    data-testid="file-upload-input"
+                  />
+                  <p className="text-sm text-gray-500 mt-2">Supported: PDF, DOCX, PPTX, TXT</p>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Documents Tab */}
+          <TabsContent value="docs">
+            <Card>
+              <CardHeader>
+                <CardTitle>Uploaded Documents</CardTitle>
+                <CardDescription>{documents.length} documents in knowledge base</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {documents.length === 0 ? (
+                  <p className="text-gray-400">No documents uploaded yet</p>
+                ) : (
+                  <div className="space-y-2">
+                    {documents.map((doc, idx) => (
+                      <div key={idx} className="p-3 border rounded-lg flex justify-between items-center">
+                        <div>
+                          <p className="font-medium">{doc.filename}</p>
+                          <p className="text-sm text-gray-500">
+                            {doc.source_type} • {doc.total_chunks} chunks • {doc.status}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Admin Tab */}
+          {user.role === 'professor' && (
+            <TabsContent value="admin">
+              <div className="grid gap-4 md:grid-cols-2">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Statistics</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    {stats ? (
+                      <div className="space-y-2">
+                        <p>Total Queries: <strong>{stats.total_queries}</strong></p>
+                        <p>Queries Today: <strong>{stats.queries_today}</strong></p>
+                        <p>Avg Latency: <strong>{stats.avg_latency_ms}ms</strong></p>
+                        <p>Not Found Rate: <strong>{stats.not_found_rate}%</strong></p>
+                      </div>
+                    ) : (
+                      <p className="text-gray-400">Loading...</p>
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Admin Actions</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <Button onClick={handleReset} variant="destructive" className="w-full" data-testid="reset-button">
+                      <Trash2 className="w-4 h-4 mr-2" />
+                      Reset Knowledge Base
+                    </Button>
+                  </CardContent>
+                </Card>
+              </div>
+            </TabsContent>
+          )}
+        </Tabs>
+      </div>
     </div>
   );
 }
