@@ -10,7 +10,7 @@ BACKEND_URL = os.environ.get('REACT_APP_BACKEND_URL', 'http://localhost:8001') +
 # Global state for user session
 current_user = {"email": None, "token": None, "role": None}
 
-def login(email: str, password: str) -> Tuple[str, dict]:
+def login(email: str, password: str) -> str:
     """Login user and return status message."""
     try:
         response = requests.post(
@@ -22,13 +22,13 @@ def login(email: str, password: str) -> Tuple[str, dict]:
             current_user["email"] = data["user"]["email"]
             current_user["token"] = data["access_token"]
             current_user["role"] = data["user"]["role"]
-            return f"✅ Logged in as {data['user']['full_name']} ({data['user']['role']})", gr.update(visible=False)
+            return f"✅ Logged in as {data['user']['full_name']} ({data['user']['role']})"
         else:
-            return f"❌ Login failed: {response.json().get('detail', 'Unknown error')}", gr.update(visible=True)
+            return f"❌ Login failed: {response.json().get('detail', 'Unknown error')}"
     except Exception as e:
-        return f"❌ Error: {str(e)}", gr.update(visible=True)
+        return f"❌ Error: {str(e)}"
 
-def register(email: str, password: str, full_name: str, role: str) -> Tuple[str, dict]:
+def register(email: str, password: str, full_name: str, role: str) -> str:
     """Register new user."""
     try:
         response = requests.post(
@@ -40,11 +40,11 @@ def register(email: str, password: str, full_name: str, role: str) -> Tuple[str,
             current_user["email"] = data["user"]["email"]
             current_user["token"] = data["access_token"]
             current_user["role"] = data["user"]["role"]
-            return f"✅ Registered successfully! Welcome {full_name}", gr.update(visible=False)
+            return f"✅ Registered successfully! Welcome {full_name}"
         else:
-            return f"❌ Registration failed: {response.json().get('detail', 'Unknown error')}", gr.update(visible=True)
+            return f"❌ Registration failed: {response.json().get('detail', 'Unknown error')}"
     except Exception as e:
-        return f"❌ Error: {str(e)}", gr.update(visible=True)
+        return f"❌ Error: {str(e)}"
 
 def upload_document(file) -> str:
     """Upload a document for processing."""
