@@ -53,40 +53,66 @@ class MockLLMGenerator:
         if not sources:
             return "Not found in provided materials."
         
-        # Combine relevant sources into a coherent answer
-        # Extract key information from top sources
-        combined_text = []
-        for source in sources[:5]:  # Use top 5 sources
-            # Clean and add source text
-            text = source.strip()
-            if text and len(text) > 30:  # Only meaningful chunks
-                combined_text.append(text)
+        # Clean and filter sources
+        def clean_text(text):
+            """Remove headers, copyright notices, and clean up text."""
+            lines = text.split('\n')
+            cleaned_lines = []
+            for line in lines:
+                line = line.strip()
+                # Skip common headers and copyright notices
+                if any(skip in line.lower() for skip in [
+                    'chapter ', 'these materials are ©', 'any dissemination',
+                    'all rights reserved', 'copyright', 'page ', '|', 'table of contents'
+                ]):
+                    continue
+                if line and len(line) > 10:  # Keep meaningful lines
+                    cleaned_lines.append(line)
+            return ' '.join(cleaned_lines)
         
-        if not combined_text:
+        # Extract and clean relevant information
+        cleaned_sources = []
+        for source in sources[:5]:
+            cleaned = clean_text(source)
+            if cleaned and len(cleaned) > 50:  # Only substantial content
+                cleaned_sources.append(cleaned)
+        
+        if not cleaned_sources:
+            # Fallback to original sources if cleaning removes everything
+            cleaned_sources = [s.strip() for s in sources[:3] if len(s.strip()) > 50]
+        
+        if not cleaned_sources:
             return "Not found in provided materials."
         
-        # Create a coherent answer by combining the most relevant chunks
-        # For demo purposes, we'll create a summary-style answer
-        answer_intro = f"Based on the course materials, here's what I found:\n\n"
+        # Create answer intro
+        answer_intro = "Based on the course materials:\n\n"
         
-        # Combine first 2-3 most relevant chunks
-        main_content = " ".join(combined_text[:3])
+        # Combine most relevant chunks
+        main_content = " ".join(cleaned_sources[:2])
         
-        # Limit answer length to avoid overwhelming the user
-        if len(main_content) > 800:
-            main_content = main_content[:800] + "..."
+        # Limit length
+        if len(main_content) > 600:
+            # Find last complete sentence within limit
+            cutoff = main_content[:600].rfind('.')
+            if cutoff > 400:
+                main_content = main_content[:cutoff + 1]
+            else:
+                main_content = main_content[:600] + "..."
         
         answer = answer_intro + main_content
         
-        # Add reference note
+        # Add concise source reference
         if citations:
-            first_cit = citations[0]
-            source_ref = ""
-            if first_cit.source_type == "pdf":
-                source_ref = f" (Source: {first_cit.filename})"
-            elif first_cit.source_type == "web":
-                source_ref = f" (Source: {first_cit.url})"
-            answer += source_ref
+            unique_sources = set()
+            for cit in citations[:3]:
+                if cit.filename:
+                    unique_sources.add(cit.filename)
+                elif cit.url:
+                    unique_sources.add(cit.url)
+            
+            if unique_sources:
+                sources_list = list(unique_sources)[:2]
+                answer += f"\n\n📚 Main sources: {', '.join(sources_list)}"
         
         return answer
     
