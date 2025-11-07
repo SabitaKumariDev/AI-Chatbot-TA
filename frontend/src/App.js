@@ -269,7 +269,9 @@ function App() {
                       <option value="professor">Professor</option>
                     </select>
                   </div>
-                  <Button type="submit" className="w-full" data-testid="register-button">Register</Button>
+                  <Button type="submit" className="w-full" disabled={loading} data-testid="register-button">
+                    {loading ? 'Registering...' : 'Register'}
+                  </Button>
                 </form>
               </TabsContent>
             </Tabs>
