@@ -230,22 +230,21 @@ with gr.Blocks(title="ClassroomRAG - Free AI Chatbot", theme=gr.themes.Soft()) a
     with gr.Row():
         with gr.Column(scale=1):
             # Authentication Section
-            with gr.Group(visible=True) as auth_section:
-                gr.Markdown("### 🔐 Login / Register")
-                
-                with gr.Tab("Login"):
-                    login_email = gr.Textbox(label="Email", placeholder="your@email.com")
-                    login_password = gr.Textbox(label="Password", type="password")
-                    login_btn = gr.Button("Login", variant="primary")
-                    login_status = gr.Textbox(label="Status", interactive=False)
-                
-                with gr.Tab("Register"):
-                    reg_email = gr.Textbox(label="Email", placeholder="your@email.com")
-                    reg_password = gr.Textbox(label="Password", type="password")
-                    reg_name = gr.Textbox(label="Full Name", placeholder="John Doe")
-                    reg_role = gr.Radio(["student", "professor"], label="Role", value="student")
-                    reg_btn = gr.Button("Register", variant="primary")
-                    reg_status = gr.Textbox(label="Status", interactive=False)
+            gr.Markdown("### 🔐 Login / Register")
+            
+            with gr.Tab("Login"):
+                login_email = gr.Textbox(label="Email", placeholder="your@email.com")
+                login_password = gr.Textbox(label="Password", type="password")
+                login_btn = gr.Button("Login", variant="primary")
+                login_status = gr.Textbox(label="Status", interactive=False)
+            
+            with gr.Tab("Register"):
+                reg_email = gr.Textbox(label="Email", placeholder="your@email.com")
+                reg_password = gr.Textbox(label="Password", type="password")
+                reg_name = gr.Textbox(label="Full Name", placeholder="John Doe")
+                reg_role = gr.Radio(["student", "professor"], label="Role", value="student")
+                reg_btn = gr.Button("Register", variant="primary")
+                reg_status = gr.Textbox(label="Status", interactive=False)
             
             # Ingestion Section
             gr.Markdown("### 📤 Upload Materials")
