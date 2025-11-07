@@ -32,8 +32,8 @@ A free-to-use Retrieval-Augmented Generation (RAG) chatbot for classrooms. Uploa
            │                        │
            ▼                        ▼
     ┌──────────────┐       ┌─────────────────┐
-    │   MongoDB    │       │  Qdrant Vector  │
-    │  (Metadata)  │       │      Store      │
+    │   MongoDB    │       │  ChromaDB       │
+    │  (Metadata)  │       │  Vector Store   │
     └──────────────┘       └─────────────────┘
 ```
 
