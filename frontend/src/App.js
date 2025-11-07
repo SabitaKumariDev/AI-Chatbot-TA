@@ -56,6 +56,9 @@ function App() {
       password: formData.get('password')
     };
 
+    console.log('Login attempt:', data.email);
+    setLoading(true);
+
     try {
       const response = await fetch(`${API_URL}/auth/login`, {
         method: 'POST',
@@ -63,6 +66,8 @@ function App() {
         body: JSON.stringify(data)
       });
       const result = await response.json();
+      console.log('Login response:', response.status, result);
+      
       if (response.ok) {
         setUser(result.user);
         toast.success(`Welcome back ${result.user.full_name}!`);
@@ -70,7 +75,10 @@ function App() {
         toast.error(result.detail || 'Login failed');
       }
     } catch (error) {
-      toast.error('Error: ' + error.message);
+      console.error('Login error:', error);
+      toast.error('Connection error: ' + error.message);
+    } finally {
+      setLoading(false);
     }
   };
 
