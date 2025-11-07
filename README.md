@@ -62,10 +62,10 @@ A free-to-use Retrieval-Augmented Generation (RAG) chatbot for classrooms. Uploa
 3. **Configure environment variables**
    ```bash
    # backend/.env is already configured
-   # Adjust if needed (Qdrant host, MongoDB URL, etc.)
+   # MongoDB and ChromaDB paths are pre-configured
    ```
 
-5. **Start the FastAPI backend**
+4. **Start the FastAPI backend**
    ```bash
    # From /app/backend
    uvicorn server:app --host 0.0.0.0 --port 8001 --reload
