@@ -18,8 +18,8 @@
 
 ### 1. Register as Professor
 
-1. Open Gradio UI at http://localhost:7860
-2. Go to "Register" tab
+1. Open React UI at http://localhost:3000 (or click Preview button)
+2. Click "Register" tab
 3. Fill in details:
    - Email: `professor@university.edu`
    - Password: `test123`
