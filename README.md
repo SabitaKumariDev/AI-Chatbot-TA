@@ -16,8 +16,8 @@ A free-to-use Retrieval-Augmented Generation (RAG) chatbot for classrooms. Uploa
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│                   Gradio Frontend                       │
-│           (Chat UI + Document Upload)                   │
+│                   React Frontend                        │
+│      (Modern UI + Chat + Document Management)           │
 └──────────────────────┬──────────────────────────────────┘
                        │
                        │ HTTP/REST
