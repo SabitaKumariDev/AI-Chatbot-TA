@@ -7,5 +7,5 @@ export GRADIO_PORT="7860"
 
 cd /app/frontend
 
-# Start Gradio app
-python3 gradio_app.py
+# Start Gradio app with virtual environment python
+/root/.venv/bin/python3 gradio_app.py
