@@ -48,8 +48,7 @@ db = client[os.environ['DB_NAME']]
 # Initialize RAG components
 embedding_model = EmbeddingModel(model_name=os.environ.get('EMBED_MODEL', 'all-MiniLM-L6-v2'))
 vector_store = VectorStore(
-    host=os.environ.get('QDRANT_HOST', 'localhost'),
-    port=int(os.environ.get('QDRANT_PORT', 6333))
+    persist_directory=os.environ.get('CHROMA_PERSIST_DIR', './data/chroma')
 )
 vector_store.create_collection()
 retriever = HybridRetriever(vector_store, embedding_model)
