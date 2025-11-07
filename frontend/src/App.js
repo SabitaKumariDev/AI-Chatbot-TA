@@ -188,6 +188,31 @@ function App() {
     }
   };
 
+  // Delete document
+  const handleDeleteDocument = async (documentId, filename) => {
+    if (!window.confirm(`Are you sure you want to delete "${filename}"?`)) return;
+
+    try {
+      const formData = new URLSearchParams();
+      formData.append('user_email', user.email);
+      
+      const response = await fetch(`${API_URL}/admin/documents/${documentId}`, {
+        method: 'DELETE',
+        body: formData
+      });
+      const result = await response.json();
+      if (response.ok) {
+        toast.success(result.message);
+        // Reload documents list
+        loadDocuments();
+      } else {
+        toast.error(result.detail || 'Delete failed');
+      }
+    } catch (error) {
+      toast.error('Error: ' + error.message);
+    }
+  };
+
   // Reset database
   const handleReset = async () => {
     if (!window.confirm('Are you sure you want to reset the entire knowledge base?')) return;
@@ -204,6 +229,7 @@ function App() {
       if (response.ok) {
         toast.success('Knowledge base reset successfully');
         setMessages([]);
+        setDocuments([]);
       } else {
         toast.error(result.detail || 'Reset failed');
       }
