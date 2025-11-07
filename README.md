@@ -71,7 +71,7 @@ A free-to-use Retrieval-Augmented Generation (RAG) chatbot for classrooms. Uploa
    uvicorn server:app --host 0.0.0.0 --port 8001 --reload
    ```
 
-6. **Start the Gradio frontend**
+5. **Start the Gradio frontend**
    ```bash
    # From /app/frontend
    python gradio_app.py
