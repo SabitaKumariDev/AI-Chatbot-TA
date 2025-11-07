@@ -30,6 +30,9 @@ function App() {
       role: formData.get('role')
     };
 
+    console.log('Register attempt:', data.email, data.role);
+    setLoading(true);
+
     try {
       const response = await fetch(`${API_URL}/auth/register`, {
         method: 'POST',
@@ -37,6 +40,8 @@ function App() {
         body: JSON.stringify(data)
       });
       const result = await response.json();
+      console.log('Register response:', response.status, result);
+      
       if (response.ok) {
         setUser(result.user);
         toast.success(`Welcome ${result.user.full_name}!`);
@@ -44,7 +49,10 @@ function App() {
         toast.error(result.detail || 'Registration failed');
       }
     } catch (error) {
-      toast.error('Error: ' + error.message);
+      console.error('Register error:', error);
+      toast.error('Connection error: ' + error.message);
+    } finally {
+      setLoading(false);
     }
   };
 
