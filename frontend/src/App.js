@@ -242,7 +242,9 @@ function App() {
                     <Label htmlFor="login-password">Password</Label>
                     <Input id="login-password" name="password" type="password" required />
                   </div>
-                  <Button type="submit" className="w-full" data-testid="login-button">Login</Button>
+                  <Button type="submit" className="w-full" disabled={loading} data-testid="login-button">
+                    {loading ? 'Logging in...' : 'Login'}
+                  </Button>
                 </form>
               </TabsContent>
               
