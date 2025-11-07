@@ -44,12 +44,13 @@
 - ✅ Document listing tests
 - ✅ All tests passing ✅
 
-## 🔧 Known Issues
+## 🔧 System Status
 
 ### Frontend
 - ✅ React frontend fully functional and operational
 - Modern UI built with React and shadcn/ui components
 - All features working: auth, upload, chat, document management, admin panel
+- Running on port 3000
 
 ## 📊 System Health
 
