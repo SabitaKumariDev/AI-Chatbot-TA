@@ -62,7 +62,7 @@ Topics:
 EOF
 ```
 
-Then upload via Gradio interface.
+Then upload via the React interface Upload tab.
 
 ### 3. Ask Questions
 
