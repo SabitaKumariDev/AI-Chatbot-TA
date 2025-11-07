@@ -1,85 +1,106 @@
 from typing import List, Dict, Optional
-from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue
+import chromadb
+from chromadb.config import Settings
 import uuid
+import os
 
 class VectorStore:
-    def __init__(self, host: str = 'localhost', port: int = 6333, collection_name: str = 'classroom_rag'):
+    def __init__(self, persist_directory: str = './data/chroma', collection_name: str = 'classroom_rag'):
         """
-        Initialize Qdrant vector store.
+        Initialize ChromaDB vector store (embedded, no Docker required).
         """
-        self.client = QdrantClient(host=host, port=port)
+        os.makedirs(persist_directory, exist_ok=True)
+        self.client = chromadb.PersistentClient(path=persist_directory)
         self.collection_name = collection_name
         self.embedding_dim = 384  # all-MiniLM-L6-v2 dimension
+        self.collection = None
     
     def create_collection(self):
         """
         Create collection if it doesn't exist.
         """
         try:
-            self.client.get_collection(self.collection_name)
+            self.collection = self.client.get_collection(name=self.collection_name)
         except:
-            self.client.create_collection(
-                collection_name=self.collection_name,
-                vectors_config=VectorParams(size=self.embedding_dim, distance=Distance.COSINE)
+            self.collection = self.client.create_collection(
+                name=self.collection_name,
+                metadata={"hnsw:space": "cosine"}
             )
     
     def add_chunks(self, chunks: List[Dict], embeddings: List[List[float]]):
         """
         Add chunks with embeddings to vector store.
         """
-        points = []
-        for chunk, embedding in zip(chunks, embeddings):
-            point = PointStruct(
-                id=str(uuid.uuid4()),
-                vector=embedding,
-                payload=chunk
-            )
-            points.append(point)
+        ids = [str(uuid.uuid4()) for _ in chunks]
+        documents = [chunk['text'] for chunk in chunks]
+        metadatas = []
         
-        self.client.upsert(
-            collection_name=self.collection_name,
-            points=points
+        for chunk in chunks:
+            # Flatten metadata (ChromaDB doesn't support nested dicts well)
+            metadata = {
+                'source_type': str(chunk.get('source_type', '')),
+                'filename': str(chunk.get('filename', '')),
+                'uploaded_by': str(chunk.get('uploaded_by', '')),
+                'chunk_index': int(chunk.get('chunk_index', 0)),
+            }
+            
+            # Add optional fields
+            if 'page_number' in chunk and chunk['page_number']:
+                metadata['page_number'] = int(chunk['page_number'])
+            if 'section' in chunk and chunk['section']:
+                metadata['section'] = str(chunk['section'])
+            if 'heading' in chunk and chunk['heading']:
+                metadata['heading'] = str(chunk['heading'])
+            if 'url' in chunk and chunk['url']:
+                metadata['url'] = str(chunk['url'])
+            
+            metadatas.append(metadata)
+        
+        self.collection.add(
+            ids=ids,
+            embeddings=embeddings,
+            documents=documents,
+            metadatas=metadatas
         )
     
     def search(self, query_embedding: List[float], limit: int = 8, filters: Optional[Dict] = None) -> List[Dict]:
         """
         Search for similar chunks.
         """
-        search_params = {
-            'collection_name': self.collection_name,
-            'query_vector': query_embedding,
-            'limit': limit
-        }
-        
+        where_filter = None
         if filters:
-            search_params['query_filter'] = Filter(
-                must=[
-                    FieldCondition(
-                        key=key,
-                        match=MatchValue(value=value)
-                    )
-                    for key, value in filters.items()
-                ]
-            )
+            where_filter = filters
         
-        results = self.client.search(**search_params)
+        results = self.collection.query(
+            query_embeddings=[query_embedding],
+            n_results=limit,
+            where=where_filter
+        )
         
-        return [
-            {
-                'id': result.id,
-                'score': result.score,
-                **result.payload
-            }
-            for result in results
-        ]
+        # Format results
+        formatted_results = []
+        if results['ids'] and len(results['ids'][0]) > 0:
+            for i in range(len(results['ids'][0])):
+                result = {
+                    'id': results['ids'][0][i],
+                    'score': 1.0 - results['distances'][0][i],  # Convert distance to similarity
+                    'text': results['documents'][0][i],
+                }
+                
+                # Add metadata
+                if results['metadatas'] and results['metadatas'][0]:
+                    result.update(results['metadatas'][0][i])
+                
+                formatted_results.append(result)
+        
+        return formatted_results
     
     def delete_collection(self):
         """
         Delete the entire collection (reset).
         """
         try:
-            self.client.delete_collection(self.collection_name)
+            self.client.delete_collection(name=self.collection_name)
         except:
             pass
     
@@ -88,9 +109,9 @@ class VectorStore:
         Get collection statistics.
         """
         try:
-            info = self.client.get_collection(self.collection_name)
+            count = self.collection.count()
             return {
-                'total_points': info.points_count,
+                'total_points': count,
                 'vector_dimension': self.embedding_dim
             }
         except:
