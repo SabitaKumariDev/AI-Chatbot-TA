@@ -59,7 +59,7 @@ A free-to-use Retrieval-Augmented Generation (RAG) chatbot for classrooms. Uploa
    pip install -r requirements.txt
    ```
 
-4. **Configure environment variables**
+3. **Configure environment variables**
    ```bash
    # backend/.env is already configured
    # Adjust if needed (Qdrant host, MongoDB URL, etc.)
