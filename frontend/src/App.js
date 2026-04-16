@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './components/ui/card';
@@ -148,7 +148,7 @@ function App() {
   // ─── Async ingestion helpers ──────────────────────────────────────────────
 
   // Start polling a job every 2s until terminal state
-  const startPolling = useCallback((job_id) => {
+  const startPolling = (job_id) => {
     if (pollIntervalsRef.current[job_id]) return; // already polling
     const interval = setInterval(async () => {
       try {
@@ -171,7 +171,7 @@ function App() {
       }
     }, 2000);
     pollIntervalsRef.current[job_id] = interval;
-  }, []); // eslint-disable-line
+  };
 
   // Load recent jobs for the upload tab
   const loadJobs = async () => {
@@ -215,7 +215,7 @@ function App() {
     setLoading(true);
     try {
       const response = await authFetch(`${API_URL}/ingest/upload`, { method: 'POST', body: formData });
-      const result = await response.json();
+      const result = await response.json().catch(() => ({ detail: 'Upload failed' }));
       if (response.ok) {
         const jobEntry = {
           job_id: result.job_id,
