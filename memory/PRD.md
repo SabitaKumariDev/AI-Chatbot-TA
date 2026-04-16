@@ -1,283 +1,173 @@
 # ClassroomRAG - Product Requirements Document
 
-**Version**: 2.0 (SaaS Transformation)  
-**Last Updated**: December 2025  
-**Status**: Phase 0 Planning Complete
+**Version**: 3.0 (Sprint 3 Complete)
+**Last Updated**: February 2026
+**Status**: Sprint 3 validated and green
 
 ---
 
 ## Original Problem Statement
 
-Build a free-to-use classroom RAG (Retrieval-Augmented Generation) chatbot that can:
-- Read and reason over course materials (PDFs, websites, DOCX, PPTX, TXT)
-- Answer student questions with exact citations
-- Run entirely on free local or cloud resources (no paid API keys)
-- Support multiple concurrent users (10-20 students)
+Transform the existing ClassroomRAG (React + FastAPI) into a production-grade, multi-tenant SaaS RAG/Agent system with:
+- Multi-tenant isolation (RBAC, workspaces/courses)
+- Background ingestion pipelines (Celery/Redis)
+- Retrieval quality upgrades
+- Persistence & monitoring
+- Evaluation harnesses
+
+Use OpenAI GPT integration (not local Ollama). Work in-place iteratively.
 
 ---
 
-## Transformation Scope
+## Architecture
 
-Transform the existing ClassroomRAG into a **production-grade, multi-tenant SaaS RAG/Agent system** with:
-
-### A) SaaS / Multi-User Productization
-- JWT authentication with access + refresh tokens
-- Multi-tenant workspace isolation
-- Role-based access control (admin/instructor/student)
-- User/workspace/course management UI and API
-
-### B) Production Ingestion Pipeline
-- Background job queue (Celery + Redis)
-- Job progress tracking with status updates
-- Retry logic with exponential backoff
-- Document versioning + incremental re-indexing
-- Support for PDF, HTML, DOCX, TXT, web URLs
-
-### C) Retrieval Quality Improvements
-- Hybrid retrieval (vector + BM25) with tuning
-- Query rewriting / multi-query expansion
-- Improved citations (page-level, section-level)
-- Reranking for better context quality
-
-### D) Persistence, Reliability, and Monitoring
-- Conversation persistence (chat history)
-- Structured logging + OpenTelemetry tracing
-- Prometheus + Grafana monitoring
-- Rate limiting per user/IP
-- Safe fallbacks for low-confidence answers
-
-### E) Evaluation, Reporting, Deployment
-- Golden test dataset with Q/A pairs
-- Retrieval relevance metrics (MRR, Hit@K)
-- Answer faithfulness checks
-- Regression testing in CI
-- Cloud deployment documentation
+- **Backend**: FastAPI (`/app/backend/server.py`)
+- **Database**: MongoDB (users, documents, courses, workspaces, conversations, messages, query_logs)
+- **Vector DB**: ChromaDB with course_id metadata filters
+- **LLM**: OpenAI GPT-5.2 via Emergent LLM Key proxy (`emergentintegrations`)
+- **Auth**: JWT (24h tokens), persisted in `localStorage`
+- **Frontend**: React (monolithic App.js)
 
 ---
 
-## Technical Architecture
+## Key DB Schema
 
-See: `/docs/TARGET_ARCHITECTURE.md`
-
-### Key Technology Choices
-- **Backend**: FastAPI (existing)
-- **Database**: PostgreSQL + Alembic migrations (new)
-- **Vector DB**: Qdrant with payload filters (replacing ChromaDB)
-- **Job Queue**: Celery + Redis
-- **LLM**: Ollama (local, replacing mock)
-- **Monitoring**: Prometheus + Grafana
-- **Auth**: JWT access + refresh tokens
-
----
-
-## Database Schema
-
-See: `/docs/DATABASE_SCHEMA.md`
-
-### Core Tables
-- `users` - User accounts with global roles
-- `workspaces` - Tenant isolation units
-- `workspace_members` - User-workspace relationships with roles
-- `courses` - Courses within workspaces
-- `course_enrollments` - User-course relationships
-- `documents` - Document metadata with versioning
-- `ingestion_jobs` - Background job tracking
-- `conversations` - Chat sessions
-- `messages` - Chat messages with citations
-- `query_logs` - Analytics and debugging
-
----
-
-## Architecture Decisions
-
-See: `/docs/adr/`
-
-### ADR-0001: Multi-Tenancy Strategy
-**Decision**: Single Qdrant collection with payload filters (workspace_id, course_id)
-- Simpler operations than per-tenant collections
-- Qdrant filtering is highly optimized
-- Allows cross-course search if needed
-
-### ADR-0002: Job Queue Choice
-**Decision**: Celery + Redis
-- Industry standard, battle-tested
-- Rich monitoring (Flower)
-- Built-in retry strategies
-
-### ADR-0003: Citation Strategy
-**Decision**: Rich metadata capture + clickable citations
-- Page-level for PDFs
-- Section-level for web pages
-- Consistent format across source types
-
----
-
-## Sprint Plan
-
-See: `/docs/SPRINT_PLAN.md`
-
-### Phase 1: Foundation (Sprints 1-2)
-- CI/CD pipeline
-- PostgreSQL + migrations
-- JWT v2 with refresh tokens
-- Redis for rate limiting
-
-### Phase 2: Multi-Tenancy (Sprints 3-4)
-- Workspace/Course models
-- RBAC middleware
-- Qdrant integration
-- Tenant-isolated vector search
-
-### Phase 3: Production Pipeline (Sprints 5-6)
-- Celery background jobs
-- Job progress tracking
-- Document versioning
-- Incremental re-indexing
-
-### Phase 4: Quality & Observability (Sprints 7-8)
-- Ollama LLM integration
-- Conversation persistence
-- Prometheus + Grafana
-- Rate limiting
-
-### Phase 5: Hardening (Sprints 9-10)
-- Evaluation harness
-- Regression testing in CI
-- Cloud deployment docs
-- Security audit
+- `users`: {id, email, full_name, role, hashed_password, created_at}
+- `workspaces`: {id, name, description, owner_id, created_at}
+- `courses`: {id, name, code, description, workspace_id, instructor_id, created_at}
+- `conversations`: {id, user_id, title, course_id, message_count, created_at, updated_at}
+- `messages`: {id, conversation_id, role, content, citations, tokens_used, created_at}
+- `documents`: {id, filename, source_type, total_chunks, uploaded_by, course_id, status, uploaded_at}
+- `query_logs`: {id, question, answer, user_id, user_role, sources_used, latency_ms, token_count, timestamp, found_answer}
 
 ---
 
 ## What's Been Implemented
 
-### v0.1.0 (Baseline)
-- [x] FastAPI server with REST endpoints
-- [x] JWT authentication (basic, single token)
-- [x] MongoDB for metadata storage
-- [x] ChromaDB for vector storage
-- [x] Document ingestion (PDF, DOCX, PPTX, TXT, Web)
-- [x] Hybrid retrieval (vector + BM25)
+### v0.1.0 — Baseline
+- FastAPI server with REST endpoints
+- JWT authentication (basic, single token)
+- MongoDB for metadata storage
+- ChromaDB for vector storage
+- Document ingestion (PDF, DOCX, PPTX, TXT, Web)
+- Hybrid retrieval (vector + BM25)
 
-### v0.3.0 (SSE Streaming Chat — Sprint 1 complete)
-**Date: April 2026**
-- [x] **POST /api/ask/stream** — new streaming endpoint using `StreamingResponse` + SSE
-  - Delta events `{"delta": "..."}` stream tokens in real-time via `litellm.acompletion(stream=True)`
-  - Terminal event `{"done": true, "citations": [...], "sources_used": N, "tokens_used": N}`
-  - Query logged via `BackgroundTasks` after stream completes
-  - Correct Emergent proxy routing (mirrors emergentintegrations internal config)
-- [x] **MockLLMGenerator.stream_answer** — word-by-word simulation for offline/test mode
-- [x] **Frontend streaming UX** (`App.js`)
-  - `fetch` + `ReadableStream` SSE consumer
-  - Blinking cursor (animate-pulse) while streaming
-  - Auto-scroll to bottom via `useRef` + `useEffect`
-  - Send button disabled during stream; input cleared immediately on submit
-  - Citations rendered in a dedicated "Sources" section below each answer
-  - Dynamic tab grid: `grid-cols-3` for students, `grid-cols-4` for professors
-  - Long citation filenames truncated with `truncate` CSS
-- [x] **17 streaming tests** added in `/app/backend/tests/test_streaming.py` (100% pass)
-**Date: April 2026**
-- [x] **Provider abstraction** — `BaseGenerator` ABC in `rag/base_generator.py`
-- [x] **OpenAIGenerator** — Real GPT calls via `emergentintegrations` (`rag/generator.py`)
-  - Model configurable via `OPENAI_MODEL` (default code: `gpt-5.4-mini`; Emergent key uses `gpt-5.2`)
-  - Timeout handling (`asyncio.wait_for`, `OPENAI_TIMEOUT_SECONDS`)
-  - Auth/rate-limit error handling with graceful `FALLBACK_ANSWER`
-  - Structured logging: latency_ms, tokens_est, session_id
-  - Token count stored in `QueryLog.token_count`
-- [x] **MockLLMGenerator** kept for offline/test use (`LLM_PROVIDER=mock`)
-- [x] **create_generator() factory** resolves provider from env vars
-- [x] **Embedding abstraction** — `create_embedding_model()` factory
-  - `EmbeddingModel` (SentenceTransformer, local, default)
-  - `OpenAIEmbeddingModel` (text-embedding-3-small/large, optional)
-- [x] **VectorStore** `embedding_dim` now configurable
-- [x] **23 pytest tests** passing in `backend/tests/`
-- [x] **`.env.example`** with full documentation of all env vars
-- [x] `emergentintegrations`, `pytest-asyncio` added to requirements.txt
+### v0.3.0 — Sprint 1: SSE Streaming Chat (April 2026)
+- `POST /api/ask/stream` — streaming endpoint using StreamingResponse + SSE
+- Delta events `{"delta": "..."}` + terminal `{"done": true, "citations": [...], "conversation_id": "..."}`
+- Real OpenAI GPT-5.2 via emergentintegrations
+- MockLLMGenerator kept for offline/test use (LLM_PROVIDER=mock)
+- 17 streaming tests (100% pass)
+
+### v0.4.0 — Sprint 2: Auth Enforcement (April 2026)
+- JWT enforcement on all protected routes (/api/ask, /api/ingest/*, /api/admin/*)
+- localStorage persistence (classrag_token + classrag_user)
+- 23 pytest tests passing
+
+### v0.5.0 — Sprint 3: Multi-Tenancy + Conversations (February 2026)
+- **Courses**: POST/GET/DELETE /api/courses (professor creates, students see all)
+- **Workspaces**: POST/GET /api/workspaces (professor-owned)
+- **Conversations**: GET /api/conversations, GET /api/conversations/{id}/messages, DELETE /api/conversations/{id}
+- **Message persistence**: Every /ask and /ask/stream call saves user+assistant messages to MongoDB
+- **Multi-tenant retrieval**: ChromaDB vector search filters by course_id when active
+- **Professor seeding**: seed.py creates professor@classroom.edu on startup
+- **Frontend Sprint 3 UI**:
+  - Conversation sidebar in Chat tab with history, New Chat button
+  - Course selector in Chat tab (sets course context for retrieval)
+  - Course selector in Upload tab (tags documents to course)
+  - Course creation panel in Admin tab (professor only)
+  - Register form: professor-code toggle instead of broken role dropdown
+  - course_id + conversation_id passed through /ask/stream call
+- **Test coverage**: test_sprint3.py (19 tests), 100% frontend, 95% backend (1 skipped)
 
 ---
 
-## What's NOT Implemented (Backlog)
+## API Endpoints
 
-### P0 - Critical (all resolved)
-- [x] JWT enforcement on protected routes (`/api/ask`, `/api/ingest/*`, `/api/admin/*`) ✅ Sprint 2
-- [x] Persist JWT token in `localStorage` — session survives page refresh ✅ Sprint 2
+### Auth
+- `POST /api/auth/register` — role set by professor_code (optional)
+- `POST /api/auth/login` → `{access_token, user}`
+- `GET /api/auth/me`
+
+### Ingestion
+- `POST /api/ingest/upload` (file + optional course_id)
+- `POST /api/ingest/web` (url)
+
+### Query
+- `POST /api/ask` — blocking JSON response
+- `POST /api/ask/stream` — SSE streaming with conversation persistence
+
+### Multi-Tenant
+- `POST/GET /api/workspaces`
+- `POST/GET/DELETE /api/courses`
+- `GET /api/conversations`
+- `GET /api/conversations/{id}/messages`
+- `DELETE /api/conversations/{id}`
+
+### Admin (professor only)
+- `POST /api/admin/reset`
+- `GET /api/admin/stats`
+- `GET /api/admin/documents`
+- `DELETE /api/admin/documents/{id}`
+- `GET /api/health`
+
+---
+
+## P0 Backlog (Completed)
 - [x] Real OpenAI GPT generation ✅ Sprint 1
 - [x] SSE streaming chat ✅ Sprint 1
+- [x] JWT enforcement on protected routes ✅ Sprint 2
+- [x] localStorage session persistence ✅ Sprint 2
+- [x] Conversation persistence ✅ Sprint 3
+- [x] Multi-tenant courses (RBAC, course-scoped retrieval) ✅ Sprint 3
+- [x] Professor account seeding ✅ Sprint 3
+- [x] Professor registration via code ✅ Sprint 3
+- [x] Conversation sidebar + history UI ✅ Sprint 3
 
-### P1 - Important
-- [ ] Conversation persistence
-- [ ] Rate limiting
-- [ ] Monitoring dashboards
-- [ ] Document versioning
-- [ ] CI/CD pipeline
+## P1 Backlog (Upcoming)
+- [ ] Async ingestion pipeline (Redis + Celery) — prevent HTTP blocking on large uploads
+- [ ] Rate limiting per user/IP
 
-### P2 - Nice to Have
-- [ ] Evaluation harness
+## P2 Backlog (Future)
+- [ ] Observability (Prometheus + Grafana, structured JSON logging)
+- [ ] Evaluation harness (golden test dataset, MRR/Hit@K metrics)
 - [ ] PDF viewer with highlights
 - [ ] Batch document upload
-- [ ] Cloud deployment guide
+- [ ] Cloud deployment guide (docker-compose.prod.yml)
+
+## Refactoring Backlog
+- [ ] Break server.py into modular routes (auth, ingest, query, admin, courses, conversations)
+- [ ] Break App.js into components (AuthForm, ChatTab, UploadTab, AdminTab, ConversationSidebar)
 
 ---
 
 ## File References
 
-### Documentation
-- `/docs/REPO_AUDIT.md` - Current state analysis
-- `/docs/TARGET_ARCHITECTURE.md` - Future architecture
-- `/docs/DATABASE_SCHEMA.md` - PostgreSQL schema
-- `/docs/SPRINT_PLAN.md` - Implementation plan
-- `/docs/adr/*.md` - Architecture decisions
-
-### Backend Core
-- `/app/backend/server.py` - FastAPI application
-- `/app/backend/models.py` - Pydantic models
-- `/app/backend/auth.py` - Authentication (needs upgrade)
-
-### RAG Components
-- `/app/backend/rag/generator.py` - **MOCK** (needs Ollama)
-- `/app/backend/rag/retriever.py` - Hybrid retrieval
-- `/app/backend/rag/vector_store.py` - ChromaDB (→ Qdrant)
-- `/app/backend/rag/embeddings.py` - Sentence Transformers
-- `/app/backend/rag/chunker.py` - Text chunking
-
-### Ingestion
-- `/app/backend/ingestion/pdf_parser.py`
-- `/app/backend/ingestion/docx_parser.py`
-- `/app/backend/ingestion/pptx_parser.py`
-- `/app/backend/ingestion/txt_parser.py`
-- `/app/backend/ingestion/web_parser.py`
+### Backend
+- `/app/backend/server.py` — FastAPI monolith (all routes)
+- `/app/backend/models.py` — Pydantic models
+- `/app/backend/auth.py` — JWT logic
+- `/app/backend/database.py` — MongoDB connection
+- `/app/backend/seed.py` — Professor seed script
+- `/app/backend/rag/generator.py` — OpenAI GPT-5.2 via emergentintegrations
+- `/app/backend/rag/retriever.py` — HybridRetriever (vector + BM25, supports course_id filter)
+- `/app/backend/rag/vector_store.py` — ChromaDB with metadata filters
+- `/app/backend/tests/` — pytest suite (test_config, test_generator, test_streaming, test_sprint3)
 
 ### Frontend
-- `/app/frontend/src/App.js` - Monolithic React app
+- `/app/frontend/src/App.js` — React monolith (all UI)
 
-### Infrastructure
-- `/app/docker-compose.yml` - Local services
-
----
-
-## Next Actions
-
-### Immediate (Sprint 1)
-1. Set up GitHub Actions CI workflow
-2. Add PostgreSQL to docker-compose
-3. Create Alembic migration infrastructure
-4. Add pytest test framework
-5. Add linting to CI
-
-### Following (Sprint 2)
-1. Implement JWT v2 with refresh tokens
-2. Create User model in PostgreSQL
-3. Create Workspace/WorkspaceMember models
-4. Update auth endpoints
+### Environment
+- `/app/backend/.env` — All backend config (MONGO_URL, DB_NAME, JWT_SECRET_KEY, OPENAI_MODEL, EMERGENT_LLM_KEY, PROFESSOR_CODE, etc.)
+- `/app/frontend/.env` — REACT_APP_BACKEND_URL
 
 ---
 
-## Known Issues
-
-1. **LLM is mocked** - generator.py doesn't call any real LLM
-2. **No auth enforcement** - Endpoints accept user_email without JWT validation
-3. **Single tenant** - All users share same vector space
-4. **Synchronous ingestion** - Large files block HTTP requests
-5. **No conversation history** - Chat resets on page refresh
+## Known Issues / Technical Debt
+1. **Synchronous ingestion** — Large file uploads block HTTP thread (fix: P1 Celery pipeline)
+2. **Monolithic files** — server.py and App.js need splitting for maintainability
+3. **stale closure risk** — authFetch captures token via closure; works in practice, low risk
+4. **No cross-tenant access control** — Students see ALL courses (intended per PRD, no enrollment system yet)
 
 ---
 

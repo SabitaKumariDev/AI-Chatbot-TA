@@ -394,7 +394,7 @@ async def ask_question_stream(
     course_id: Optional[str] = Form(None),
     conversation_id: Optional[str] = Form(None),
     database: AsyncIOMotorDatabase = Depends(get_db),
-    background_tasks: BackgroundTasks = None,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
 ):
     """
@@ -455,8 +455,7 @@ async def ask_question_stream(
         except Exception as exc:
             logger.warning("query log failed: %s", exc)
 
-    if background_tasks is not None:
-        background_tasks.add_task(_persist)
+    background_tasks.add_task(_persist)
 
     return StreamingResponse(
         event_stream(),
