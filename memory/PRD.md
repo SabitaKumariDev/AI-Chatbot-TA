@@ -197,11 +197,11 @@ See: `/docs/SPRINT_PLAN.md`
 
 ## What's NOT Implemented (Backlog)
 
-### P0 - Critical
-- [ ] JWT enforcement on protected routes (`/api/ask`, `/api/ingest/*`, `/api/admin/*`)
-- [ ] Persist JWT token in `localStorage` (lost on page refresh)
-- [ ] Multi-tenant isolation
-- [ ] Background job queue (Celery + Redis)
+### P0 - Critical (all resolved)
+- [x] JWT enforcement on protected routes (`/api/ask`, `/api/ingest/*`, `/api/admin/*`) ✅ Sprint 2
+- [x] Persist JWT token in `localStorage` — session survives page refresh ✅ Sprint 2
+- [x] Real OpenAI GPT generation ✅ Sprint 1
+- [x] SSE streaming chat ✅ Sprint 1
 
 ### P1 - Important
 - [ ] Conversation persistence

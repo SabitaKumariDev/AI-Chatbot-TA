@@ -15,5 +15,5 @@ TOKEN=$(curl -s -X POST "$API_URL/api/auth/login" \
 ```
 
 ## Notes
-- JWT tokens are NOT persisted across page refreshes (stored only in React state).
-- Auth enforcement on /api/ask and /api/ingest/* is still via user_email form field (P0 fix pending).
+- JWT tokens **are** now persisted across page refreshes via localStorage (`classrag_token` + `classrag_user` keys).
+- Auth enforcement on /api/ask, /api/ask/stream, /api/ingest/*, /api/admin/* is **enforced via JWT** (Sprint 2 complete).
