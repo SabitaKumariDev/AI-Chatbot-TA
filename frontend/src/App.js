@@ -13,6 +13,7 @@ const API_URL = process.env.REACT_APP_BACKEND_URL + '/api';
 
 function App() {
   const [user, setUser] = useState(null);
+  const [token, setToken] = useState(null);
   const [messages, setMessages] = useState([]);
   const [question, setQuestion] = useState('');
   const [loading, setLoading] = useState(false);
@@ -21,10 +22,42 @@ function App() {
   const [stats, setStats] = useState(null);
   const messagesEndRef = useRef(null);
 
+  // Restore session from localStorage on mount
+  useEffect(() => {
+    const savedToken = localStorage.getItem('classrag_token');
+    const savedUser = localStorage.getItem('classrag_user');
+    if (savedToken && savedUser) {
+      try {
+        setToken(savedToken);
+        setUser(JSON.parse(savedUser));
+      } catch {
+        localStorage.removeItem('classrag_token');
+        localStorage.removeItem('classrag_user');
+      }
+    }
+  }, []);
+
   // Auto-scroll chat to bottom when new content arrives
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+  // Authenticated fetch helper — adds Bearer header, handles 401 expiry
+  const authFetch = async (url, options = {}) => {
+    const response = await fetch(url, {
+      ...options,
+      headers: { ...options.headers, Authorization: `Bearer ${token}` },
+    });
+    if (response.status === 401) {
+      setUser(null);
+      setToken(null);
+      localStorage.removeItem('classrag_token');
+      localStorage.removeItem('classrag_user');
+      toast.error('Session expired. Please log in again.');
+      throw new Error('Session expired');
+    }
+    return response;
+  };
 
   // Auth functions
   const handleRegister = async (e) => {
@@ -51,6 +84,9 @@ function App() {
       
       if (response.ok) {
         setUser(result.user);
+        setToken(result.access_token);
+        localStorage.setItem('classrag_token', result.access_token);
+        localStorage.setItem('classrag_user', JSON.stringify(result.user));
         toast.success(`Welcome ${result.user.full_name}!`);
       } else {
         toast.error(result.detail || 'Registration failed');
@@ -85,6 +121,9 @@ function App() {
       
       if (response.ok) {
         setUser(result.user);
+        setToken(result.access_token);
+        localStorage.setItem('classrag_token', result.access_token);
+        localStorage.setItem('classrag_user', JSON.stringify(result.user));
         toast.success(`Welcome back ${result.user.full_name}!`);
       } else {
         toast.error(result.detail || 'Login failed');
@@ -104,13 +143,12 @@ function App() {
 
     const formData = new FormData();
     formData.append('file', file);
-    formData.append('user_email', user.email);
 
     setLoading(true);
     try {
-      const response = await fetch(`${API_URL}/ingest/upload`, {
+      const response = await authFetch(`${API_URL}/ingest/upload`, {
         method: 'POST',
-        body: formData
+        body: formData,
       });
       const result = await response.json();
       if (response.ok) {
@@ -119,7 +157,7 @@ function App() {
         toast.error(result.detail || 'Upload failed');
       }
     } catch (error) {
-      toast.error('Error: ' + error.message);
+      if (error.message !== 'Session expired') toast.error('Error: ' + error.message);
     }
     setLoading(false);
   };
@@ -144,10 +182,8 @@ function App() {
     try {
       const formData = new URLSearchParams();
       formData.append('question', currentQuestion);
-      formData.append('user_email', user.email);
-      formData.append('user_role', user.role || 'student');
 
-      const response = await fetch(`${API_URL}/ask/stream`, {
+      const response = await authFetch(`${API_URL}/ask/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: formData.toString(),
@@ -230,22 +266,22 @@ function App() {
   // Load documents
   const loadDocuments = async () => {
     try {
-      const response = await fetch(`${API_URL}/admin/documents`);
+      const response = await authFetch(`${API_URL}/admin/documents`);
       const result = await response.json();
       setDocuments(result.documents || []);
     } catch (error) {
-      toast.error('Error loading documents');
+      if (error.message !== 'Session expired') toast.error('Error loading documents');
     }
   };
 
   // Load stats
   const loadStats = async () => {
     try {
-      const response = await fetch(`${API_URL}/admin/stats`);
+      const response = await authFetch(`${API_URL}/admin/stats`);
       const result = await response.json();
       setStats(result);
     } catch (error) {
-      toast.error('Error loading stats');
+      if (error.message !== 'Session expired') toast.error('Error loading stats');
     }
   };
 
@@ -254,23 +290,18 @@ function App() {
     if (!window.confirm(`Are you sure you want to delete "${filename}"?`)) return;
 
     try {
-      const formData = new URLSearchParams();
-      formData.append('user_email', user.email);
-      
-      const response = await fetch(`${API_URL}/admin/documents/${documentId}`, {
+      const response = await authFetch(`${API_URL}/admin/documents/${documentId}`, {
         method: 'DELETE',
-        body: formData
       });
       const result = await response.json();
       if (response.ok) {
         toast.success(result.message);
-        // Reload documents list
         loadDocuments();
       } else {
         toast.error(result.detail || 'Delete failed');
       }
     } catch (error) {
-      toast.error('Error: ' + error.message);
+      if (error.message !== 'Session expired') toast.error('Error: ' + error.message);
     }
   };
 
@@ -279,13 +310,7 @@ function App() {
     if (!window.confirm('Are you sure you want to reset the entire knowledge base?')) return;
 
     try {
-      const formData = new URLSearchParams();
-      formData.append('user_email', user.email);
-      
-      const response = await fetch(`${API_URL}/admin/reset`, {
-        method: 'POST',
-        body: formData
-      });
+      const response = await authFetch(`${API_URL}/admin/reset`, { method: 'POST' });
       const result = await response.json();
       if (response.ok) {
         toast.success('Knowledge base reset successfully');
@@ -295,7 +320,7 @@ function App() {
         toast.error(result.detail || 'Reset failed');
       }
     } catch (error) {
-      toast.error('Error: ' + error.message);
+      if (error.message !== 'Session expired') toast.error('Error: ' + error.message);
     }
   };
 
@@ -390,7 +415,15 @@ function App() {
               </span>
             </div>
           </div>
-          <Button onClick={() => setUser(null)} variant="outline">Logout</Button>
+          <Button
+            onClick={() => {
+              setUser(null);
+              setToken(null);
+              localStorage.removeItem('classrag_token');
+              localStorage.removeItem('classrag_user');
+            }}
+            variant="outline"
+          >Logout</Button>
         </div>
       </div>
 

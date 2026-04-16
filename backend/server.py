@@ -2,7 +2,7 @@ from fastapi import FastAPI, APIRouter, File, UploadFile, Depends, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
+from motor.motor_asyncio import AsyncIOMotorDatabase
 import json
 import os
 import logging
@@ -41,10 +41,8 @@ from rag.generator import create_generator
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+# MongoDB – connection is lazy; get_db() reads env vars on first request.
+from database import get_db, close_db
 
 # Initialize RAG components
 embedding_model = create_embedding_model()
@@ -69,11 +67,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Dependency to get database
-async def get_db() -> AsyncIOMotorDatabase:
-    return db
-
-# Auth endpoints
+# ─── Auth endpoints ────────────────────────────────────────────────────────────
 @api_router.post("/auth/register", response_model=Token)
 async def register(user: UserCreate, database: AsyncIOMotorDatabase = Depends(get_db)):
     """
@@ -104,23 +98,16 @@ async def login(credentials: UserLogin, database: AsyncIOMotorDatabase = Depends
     return Token(access_token=access_token, token_type="bearer", user=user)
 
 @api_router.get("/auth/me", response_model=User)
-async def get_me(database: AsyncIOMotorDatabase = Depends(get_db)):
-    """
-    Get current user (requires authentication).
-    """
-    # This is a simplified version - in production, use proper auth dependency
-    from fastapi.security import HTTPBearer
-    from fastapi import Request
-    
-    # For now, return a mock user
-    return User(id="demo", email="demo@example.com", full_name="Demo User", role="student")
+async def get_me(current_user: User = Depends(get_current_user)):
+    """Return the authenticated user's profile."""
+    return current_user
 
 # Ingestion endpoints
 @api_router.post("/ingest/upload")
 async def upload_document(
     file: UploadFile = File(...),
-    user_email: str = Form(...),
-    database: AsyncIOMotorDatabase = Depends(get_db)
+    database: AsyncIOMotorDatabase = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
     Upload and process a document.
@@ -157,7 +144,7 @@ async def upload_document(
         
         # Add metadata
         for chunk in chunks:
-            chunk['uploaded_by'] = user_email
+            chunk['uploaded_by'] = current_user.email
             chunk['uploaded_at'] = datetime.now(timezone.utc).isoformat()
         
         # Store in vector database
@@ -168,7 +155,7 @@ async def upload_document(
             filename=filename,
             source_type=file_ext,
             total_chunks=len(chunks),
-            uploaded_by=user_email,
+            uploaded_by=current_user.email,
             status='completed'
         )
         doc_dict = doc.model_dump()
@@ -190,8 +177,8 @@ async def upload_document(
 @api_router.post("/ingest/web")
 async def ingest_url(
     url: str = Form(...),
-    user_email: str = Form(...),
-    database: AsyncIOMotorDatabase = Depends(get_db)
+    database: AsyncIOMotorDatabase = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
     Crawl and ingest content from a URL.
@@ -219,7 +206,7 @@ async def ingest_url(
         
         # Add metadata
         for chunk in chunks:
-            chunk['uploaded_by'] = user_email
+            chunk['uploaded_by'] = current_user.email
             chunk['uploaded_at'] = datetime.now(timezone.utc).isoformat()
         
         # Store in vector database
@@ -230,7 +217,7 @@ async def ingest_url(
             filename=url,
             source_type='web',
             total_chunks=len(chunks),
-            uploaded_by=user_email,
+            uploaded_by=current_user.email,
             status='completed'
         )
         doc_dict = doc.model_dump()
@@ -253,10 +240,9 @@ async def ingest_url(
 @api_router.post("/ask", response_model=QueryResponse)
 async def ask_question(
     question: str = Form(...),
-    user_email: str = Form(...),
-    user_role: str = Form("student"),
     k_results: Optional[int] = Form(None),
-    database: AsyncIOMotorDatabase = Depends(get_db)
+    database: AsyncIOMotorDatabase = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
     Ask a question and get an answer with citations.
@@ -283,8 +269,8 @@ async def ask_question(
         query_log = QueryLog(
             question=question,
             answer=answer,
-            user_id=user_email,
-            user_role=user_role,
+            user_id=current_user.email,
+            user_role=current_user.role,
             sources_used=len(citations),
             latency_ms=latency_ms,
             token_count=tokens_used if tokens_used > 0 else None,
@@ -307,11 +293,10 @@ async def ask_question(
 @api_router.post("/ask/stream")
 async def ask_question_stream(
     question: str = Form(...),
-    user_email: str = Form(...),
-    user_role: str = Form("student"),
     k_results: Optional[int] = Form(None),
     database: AsyncIOMotorDatabase = Depends(get_db),
     background_tasks: BackgroundTasks = None,
+    current_user: User = Depends(get_current_user),
 ):
     """
     Ask a question and receive a streaming SSE response.
@@ -343,8 +328,8 @@ async def ask_question_stream(
             query_log = QueryLog(
                 question=question,
                 answer=stream_log["answer"],
-                user_id=user_email,
-                user_role=user_role,
+                user_id=current_user.email,
+                user_role=current_user.role,
                 sources_used=stream_log["citations_count"],
                 latency_ms=latency_ms,
                 token_count=stream_log["tokens"] if stream_log["tokens"] > 0 else None,
@@ -363,36 +348,32 @@ async def ask_question_stream(
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",   # disable nginx proxy buffering
+            "X-Accel-Buffering": "no",
         },
     )
 
 # Admin endpoints
 @api_router.post("/admin/reset")
 async def reset_database(
-    user_email: str = Form(...),
-    database: AsyncIOMotorDatabase = Depends(get_db)
+    database: AsyncIOMotorDatabase = Depends(get_db),
+    current_user: User = Depends(require_professor),
 ):
-    """
-    Reset the entire knowledge base (professor only).
-    """
+    """Reset the entire knowledge base (professor only)."""
     try:
-        # Delete vector store
         vector_store.delete_collection()
         vector_store.create_collection()
-        
-        # Clear documents collection
         await database.documents.delete_many({})
-        
-        logger.info(f"Database reset by {user_email}")
+        logger.info("Database reset by %s", current_user.email)
         return {"message": "Knowledge base reset successfully"}
-        
     except Exception as e:
         logger.error(f"Reset error: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
 
 @api_router.get("/admin/stats", response_model=UsageStats)
-async def get_stats(database: AsyncIOMotorDatabase = Depends(get_db)):
+async def get_stats(
+    database: AsyncIOMotorDatabase = Depends(get_db),
+    current_user: User = Depends(require_professor),
+):
     """
     Get usage statistics.
     """
@@ -436,7 +417,10 @@ async def get_stats(database: AsyncIOMotorDatabase = Depends(get_db)):
         raise HTTPException(status_code=500, detail=str(e))
 
 @api_router.get("/admin/documents")
-async def list_documents(database: AsyncIOMotorDatabase = Depends(get_db)):
+async def list_documents(
+    database: AsyncIOMotorDatabase = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     """
     List all uploaded documents.
     """
@@ -450,8 +434,8 @@ async def list_documents(database: AsyncIOMotorDatabase = Depends(get_db)):
 @api_router.delete("/admin/documents/{document_id}")
 async def delete_document(
     document_id: str,
-    user_email: str = Form(...),
-    database: AsyncIOMotorDatabase = Depends(get_db)
+    database: AsyncIOMotorDatabase = Depends(get_db),
+    current_user: User = Depends(require_professor),
 ):
     """
     Delete a document and its chunks from the knowledge base.
@@ -472,7 +456,7 @@ async def delete_document(
         # For now, we'll keep chunks in vector store but remove metadata entry
         # In production, you'd want to track chunk IDs for deletion
         
-        logger.info(f"Document {document_id} deleted by {user_email}")
+        logger.info("Document %s deleted by %s", document_id, current_user.email)
         return {
             "message": f"Document '{document.get('filename', document_id)}' deleted successfully",
             "document_id": document_id
@@ -485,27 +469,14 @@ async def delete_document(
         raise HTTPException(status_code=500, detail=str(e))
 
 @api_router.get("/health")
-async def health_check():
-    """
-    Health check endpoint.
-    """
+async def health_check(database: AsyncIOMotorDatabase = Depends(get_db)):
+    """Health check endpoint."""
     try:
-        # Check vector store
         vector_stats = vector_store.get_stats()
-        
-        # Check MongoDB
-        await db.command('ping')
-        
-        return {
-            "status": "healthy",
-            "vector_store": vector_stats,
-            "database": "connected"
-        }
+        await database.command('ping')
+        return {"status": "healthy", "vector_store": vector_stats, "database": "connected"}
     except Exception as e:
-        return {
-            "status": "unhealthy",
-            "error": str(e)
-        }
+        return {"status": "unhealthy", "error": str(e)}
 
 # Include the router in the main app
 app.include_router(api_router)
@@ -520,4 +491,4 @@ app.add_middleware(
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
-    client.close()
+    await close_db()
