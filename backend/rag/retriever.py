@@ -1,4 +1,4 @@
-from typing import List, Dict
+from typing import List, Dict, Optional
 import re
 from collections import Counter
 import math
@@ -6,27 +6,24 @@ import math
 class HybridRetriever:
     """
     Hybrid retrieval combining vector similarity and BM25 keyword search.
+    Supports optional course_id filtering to restrict retrieval to a course.
     """
     
     def __init__(self, vector_store, embedding_model):
         self.vector_store = vector_store
         self.embedding_model = embedding_model
     
-    def retrieve(self, query: str, k: int = 8) -> List[Dict]:
+    def retrieve(self, query: str, k: int = 8, course_id: Optional[str] = None) -> List[Dict]:
         """
         Retrieve relevant chunks using hybrid approach.
+        Pass course_id to restrict results to a specific course.
         """
-        # Vector search
         query_embedding = self.embedding_model.encode_single(query)
-        vector_results = self.vector_store.search(query_embedding, limit=k * 2)
+        filters = {"course_id": course_id} if course_id else None
+        vector_results = self.vector_store.search(query_embedding, limit=k * 2, filters=filters)
         
-        # BM25 keyword search (simple implementation)
         bm25_results = self._bm25_search(query, vector_results, k=k * 2)
-        
-        # Combine and rerank
         combined_results = self._combine_results(vector_results, bm25_results)
-        
-        # Return top k
         return combined_results[:k]
     
     def _bm25_search(self, query: str, candidates: List[Dict], k: int = 8) -> List[Dict]:

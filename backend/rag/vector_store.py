@@ -60,6 +60,8 @@ class VectorStore:
                 metadata['heading'] = str(chunk['heading'])
             if 'url' in chunk and chunk['url']:
                 metadata['url'] = str(chunk['url'])
+            if chunk.get('course_id'):
+                metadata['course_id'] = str(chunk['course_id'])
             
             metadatas.append(metadata)
         

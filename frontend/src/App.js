@@ -7,7 +7,7 @@ import { Label } from './components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs';
 import { Textarea } from './components/ui/textarea';
 import { toast, Toaster } from 'sonner';
-import { Upload, Send, BookOpen, Database, BarChart3, Trash2 } from 'lucide-react';
+import { Upload, Send, BookOpen, Database, BarChart3, Trash2, Plus, MessageSquare, BookOpenCheck } from 'lucide-react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL + '/api';
 
@@ -20,6 +20,17 @@ function App() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [documents, setDocuments] = useState([]);
   const [stats, setStats] = useState(null);
+  // Conversations
+  const [conversations, setConversations] = useState([]);
+  const [currentConvId, setCurrentConvId] = useState(null);
+  // Courses / Workspaces
+  const [courses, setCourses] = useState([]);
+  const [selectedCourseId, setSelectedCourseId] = useState('');
+  // Professor registration toggle
+  const [isProfessorReg, setIsProfessorReg] = useState(false);
+  // Course creation form
+  const [newCourseForm, setNewCourseForm] = useState({ name: '', code: '', description: '' });
+
   const messagesEndRef = useRef(null);
 
   // Restore session from localStorage on mount
@@ -36,6 +47,14 @@ function App() {
       }
     }
   }, []);
+
+  // Load conversations + courses when user logs in (or session is restored)
+  useEffect(() => {
+    if (user && token) {
+      loadConversations();
+      loadCourses();
+    }
+  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-scroll chat to bottom when new content arrives
   useEffect(() => {
@@ -67,32 +86,27 @@ function App() {
       email: formData.get('email'),
       password: formData.get('password'),
       full_name: formData.get('fullName'),
-      role: formData.get('role')
+      professor_code: isProfessorReg ? formData.get('professorCode') : undefined,
     };
 
-    console.log('Register attempt:', data.email, data.role);
     setLoading(true);
-
     try {
       const response = await fetch(`${API_URL}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
+        body: JSON.stringify(data),
       });
       const result = await response.json();
-      console.log('Register response:', response.status, result);
-      
       if (response.ok) {
         setUser(result.user);
         setToken(result.access_token);
         localStorage.setItem('classrag_token', result.access_token);
         localStorage.setItem('classrag_user', JSON.stringify(result.user));
-        toast.success(`Welcome ${result.user.full_name}!`);
+        toast.success(`Welcome ${result.user.full_name}! Registered as ${result.user.role}.`);
       } else {
         toast.error(result.detail || 'Registration failed');
       }
     } catch (error) {
-      console.error('Register error:', error);
       toast.error('Connection error: ' + error.message);
     } finally {
       setLoading(false);
@@ -102,23 +116,15 @@ function App() {
   const handleLogin = async (e) => {
     e.preventDefault();
     const formData = new FormData(e.target);
-    const data = {
-      email: formData.get('email'),
-      password: formData.get('password')
-    };
-
-    console.log('Login attempt:', data.email);
+    const data = { email: formData.get('email'), password: formData.get('password') };
     setLoading(true);
-
     try {
       const response = await fetch(`${API_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
+        body: JSON.stringify(data),
       });
       const result = await response.json();
-      console.log('Login response:', response.status, result);
-      
       if (response.ok) {
         setUser(result.user);
         setToken(result.access_token);
@@ -129,7 +135,6 @@ function App() {
         toast.error(result.detail || 'Login failed');
       }
     } catch (error) {
-      console.error('Login error:', error);
       toast.error('Connection error: ' + error.message);
     } finally {
       setLoading(false);
@@ -143,13 +148,11 @@ function App() {
 
     const formData = new FormData();
     formData.append('file', file);
+    if (selectedCourseId) formData.append('course_id', selectedCourseId);
 
     setLoading(true);
     try {
-      const response = await authFetch(`${API_URL}/ingest/upload`, {
-        method: 'POST',
-        body: formData,
-      });
+      const response = await authFetch(`${API_URL}/ingest/upload`, { method: 'POST', body: formData });
       const result = await response.json();
       if (response.ok) {
         toast.success(`${result.message} - ${result.chunks_created} chunks created`);
