@@ -396,7 +396,7 @@ function App() {
 
       <div className="max-w-7xl mx-auto p-4">
         <Tabs defaultValue="chat" className="space-y-4">
-          <TabsList className="grid w-full grid-cols-4">
+          <TabsList className={`grid w-full ${user.role === 'professor' ? 'grid-cols-4' : 'grid-cols-3'}`}>
             <TabsTrigger value="chat"><Send className="w-4 h-4 mr-2" />Chat</TabsTrigger>
             <TabsTrigger value="upload"><Upload className="w-4 h-4 mr-2" />Upload</TabsTrigger>
             <TabsTrigger value="docs" onClick={loadDocuments}><BookOpen className="w-4 h-4 mr-2" />Documents</TabsTrigger>
@@ -435,7 +435,7 @@ function App() {
                             <div className="mt-2 pt-2 border-t border-gray-100">
                               <p className="text-xs font-semibold text-gray-500 mb-1">Sources</p>
                               {msg.citations.map((cit, cidx) => (
-                                <p key={cidx} className="text-xs text-gray-500">
+                                <p key={cidx} className="text-xs text-gray-500 truncate max-w-xs" title={formatCitation(cit)}>
                                   {cidx + 1}. {formatCitation(cit)}
                                 </p>
                               ))}

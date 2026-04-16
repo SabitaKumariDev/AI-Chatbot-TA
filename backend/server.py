@@ -310,8 +310,8 @@ async def ask_question_stream(
     user_email: str = Form(...),
     user_role: str = Form("student"),
     k_results: Optional[int] = Form(None),
+    database: AsyncIOMotorDatabase = Depends(get_db),
     background_tasks: BackgroundTasks = None,
-    database: AsyncIOMotorDatabase = Depends(get_db)
 ):
     """
     Ask a question and receive a streaming SSE response.
@@ -358,7 +358,6 @@ async def ask_question_stream(
 
     if background_tasks is not None:
         background_tasks.add_task(_log_query)
-
     return StreamingResponse(
         event_stream(),
         media_type="text/event-stream",

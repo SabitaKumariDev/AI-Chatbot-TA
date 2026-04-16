@@ -158,7 +158,23 @@ See: `/docs/SPRINT_PLAN.md`
 - [x] Document ingestion (PDF, DOCX, PPTX, TXT, Web)
 - [x] Hybrid retrieval (vector + BM25)
 
-### v0.2.0 (OpenAI GPT Integration — Sprint 1 partial)
+### v0.3.0 (SSE Streaming Chat — Sprint 1 complete)
+**Date: April 2026**
+- [x] **POST /api/ask/stream** — new streaming endpoint using `StreamingResponse` + SSE
+  - Delta events `{"delta": "..."}` stream tokens in real-time via `litellm.acompletion(stream=True)`
+  - Terminal event `{"done": true, "citations": [...], "sources_used": N, "tokens_used": N}`
+  - Query logged via `BackgroundTasks` after stream completes
+  - Correct Emergent proxy routing (mirrors emergentintegrations internal config)
+- [x] **MockLLMGenerator.stream_answer** — word-by-word simulation for offline/test mode
+- [x] **Frontend streaming UX** (`App.js`)
+  - `fetch` + `ReadableStream` SSE consumer
+  - Blinking cursor (animate-pulse) while streaming
+  - Auto-scroll to bottom via `useRef` + `useEffect`
+  - Send button disabled during stream; input cleared immediately on submit
+  - Citations rendered in a dedicated "Sources" section below each answer
+  - Dynamic tab grid: `grid-cols-3` for students, `grid-cols-4` for professors
+  - Long citation filenames truncated with `truncate` CSS
+- [x] **17 streaming tests** added in `/app/backend/tests/test_streaming.py` (100% pass)
 **Date: April 2026**
 - [x] **Provider abstraction** — `BaseGenerator` ABC in `rag/base_generator.py`
 - [x] **OpenAIGenerator** — Real GPT calls via `emergentintegrations` (`rag/generator.py`)
