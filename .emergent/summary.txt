@@ -1,182 +1,159 @@
 <analysis>**original_problem_statement:**
-Project Title: ClassroomRAG — Free AI Chatbot for Professors & Students
+Extend the existing ClassroomRAG (React+FastAPI) repository into a 9-month scope production-grade, multi-tenant SaaS RAG/Agent system. Key additions include multi-tenant isolation (RBAC, workspaces), background ingestion pipelines (Celery/Redis), retrieval quality upgrades, persistence & monitoring (Prometheus/Grafana), and evaluation harnesses. 
+**CRITICAL PRODUCT REQUIREMENT UPDATE:** The user explicitly requested to use **OpenAI GPT integration** instead of the originally planned local Ollama model. Work must be done in-place iteratively (small PRs) without rewriting the app from scratch.
 
-Goal: Build a free-to-use classroom RAG (Retrieval-Augmented Generation) chatbot that can read and reason over course materials (PDFs, websites, DOCX, PPTX, TXT) and answer student questions, citing the exact origin. The system must run entirely on free local or cloud resources (no paid API keys).
+**User's preferred language**: English (INSTRUCT next agent to respond in English only)
 
-**PRODUCT REQUIREMENTS:**
-1.  **Users & Roles:** Professor (Admin) and Student (Guest).
-2.  **Ingestion:** Support PDF, DOCX, PPTX, TXT, and website URLs.
-3.  **Retrieval:** Use hybrid retrieval (vector similarity + keyword fallback) with  or .
-4.  **Generation:** Use a local LLM via Ollama (e.g., Llama-3-8B-Instruct). Answers must be grounded in retrieved context with inline citations.
-5.  **Multi-User Support:** Stateless sessions, rate-limiting, and support for 10-20 concurrent students.
-6.  **Free to Run:** Must run on CPU with no paid APIs, using a stack like FastAPI, ChromaDB/Qdrant, and Ollama.
-7.  **Frontend:** A user-friendly interface for uploading materials, chatting, and viewing citations.
-8.  **Admin Features:** Professors can manage materials, view usage stats, and reset the knowledge base.
-9.  **Guardrails:** Answers must be strictly based on sources.
+**what currently exists?** 
+A baseline full-stack app exists with a FastAPI backend and a monolithic React frontend. Features include basic JWT auth generation (but broken route validation), synchronous document ingestion (PDF, DOCX, PPTX, TXT) into a local ChromaDB, hybrid vector search, and MongoDB for metadata. **LLM Generation is currently MOCKED.**
 
-**User's preferred language**: English
-
-**what currently exists?**
-A full-stack RAG application has been developed with a FastAPI backend and a React frontend. The initial plan to use a Gradio frontend was abandoned due to technical difficulties, and the project now uses the React template.
-
-**Backend:**
--   **Framework:** FastAPI.
--   **Authentication:** JWT-based custom authentication for 'Professor' and 'Student' roles.
--   **Database:** MongoDB for users, document metadata, and logs. ChromaDB for vector storage (switched from Qdrant due to setup issues).
--   **RAG Pipeline:**
-    -   **Ingestion:** Handles uploads for PDF, DOCX, PPTX, and TXT files. It performs text extraction, semantic chunking, and embedding generation using .
-    -   **Retrieval:** Performs vector similarity search using ChromaDB.
-    -   **Generation:** **This is currently mocked.** The  file simulates an LLM response by cleaning and concatenating retrieved chunks. No actual Ollama integration exists.
--   **APIs:** Endpoints for auth, file ingestion, chat (), document management (list/delete), and admin statistics are functional.
-
-**Frontend:**
--   **Framework:** React with shadcn/ui components.
--   **Features:**
-    -   Login/Register pages.
-    -   Role-based UI: 'Professor' view includes an 'Admin' tab and 'Delete' buttons on documents. 'Student' view is view-only.
-    -   A tabbed interface for 'Chat', 'Upload', 'Documents', and 'Admin'.
-    -   File upload via a form.
-    -   Chat interface to ask questions and view responses with citations.
-    -   A 'Documents' tab to list all ingested materials.
-    -   An 'Admin' tab for professors to view basic stats and reset the knowledge base.
-
-**Last working item**:
-- **Last item agent was working:** The agent's last action was providing the user with a detailed 15-day and 5-day timesheet breakdown and a comprehensive set of potential interview questions based on the developed project. This was a response to a direct user query for documentation and project explanation.
-- **Status:** NONE (This was an informational request, not a coding task.)
-- **Agent Testing Done:** N/A
+**Last working item**: 
+- **Last item agent was working:** Phase 0 Architecture Planning & Gap Analysis. The agent inspected the repository, generated comprehensive documentation (ADRs, Schema, Target Architecture, Repo Audit), and provided a detailed gap analysis. Proposed starting Phase 1 implementation by fixing JWT validation and replacing the Mock LLM with OpenAI GPT.
+- **Status:** USER VERIFICATION PENDING
+- **Agent Testing Done:** N/A (Planning phase only)
 - **Which testing method agent to use?** N/A
 - **User Testing Done:** N/A
 
 **All Pending/In progress Issue list**:
-There are no pending user-reported issues. The previously reported problems (login unresponsiveness, missing delete icon, poor answer quality) have been addressed by the agent.
+Issue 1: Auth Enforcement (Security Vulnerability) - P0
+Issue 2: Replace Mock LLM Generator - P0
+
+Issues Detail:
+- Issue 1:
+    - Attempted fixes: None yet (Waiting for user approval to start coding).
+    - Next debug checklist: Modify  and  to ensure  validates the JWT token on all protected routes. Currently, endpoints rely on an insecure  form field.
+    - Why fix this issue and what will be achieved with the fix? Secures the API; required foundation before multi-tenancy.
+    - Status: NOT STARTED
+    - Is recurring issue? N
+    - Should Test frontend/backend/both after fix? Both
+    - Blocked on other issue: None
+- Issue 2:
+    - Attempted fixes: None yet.
+    - Next debug checklist: Replace  in  with actual OpenAI GPT API calls using the .
+    - Why fix this issue and what will be achieved with the fix? Fulfills the core RAG generation requirement requested by the user.
+    - Status: NOT STARTED
+    - Is recurring issue? N
+    - Should Test frontend/backend/both after fix? Backend
+    - Blocked on other issue: None
 
 **In progress Task List**:
-There are no tasks currently in progress.
+Task 1: Phase 1 Implementation (Core Fixes & Setup) - P0
+
+Task Detail:
+- Task 1:
+    - Where to resume: Wait for user's response to the proposed implementation plan. Once approved, begin implementing Sprint 1 (Fix Auth + Integrate OpenAI). 
+    - What will be achieved with this? Establishes baseline security and real AI generation before scaling to SaaS features.
+    - Status: NOT STARTED (Awaiting user go-ahead)
+    - Should Test frontend/backend/both after fix? Both
+    - Blocked on something: User Verification
 
 **Upcoming and Future Tasks**
-**Upcoming Tasks:**
--   **P0: Integrate a Real LLM:** The current  is a mock. The core requirement is to integrate a real local LLM via Ollama (e.g., Llama-3-8B-Instruct). This involves replacing the mock logic in  with actual API calls to an Ollama service.
--   **P1: Implement Website URL Ingestion:** The project requires ingesting content from URLs. The backend has a placeholder endpoint () and a parser () that need to be fully implemented.
--   **P1: Implement Hybrid Search:** The original requirement specifies hybrid retrieval (vector + keyword/BM25). The current implementation in  only uses vector search. BM25 logic needs to be added to improve retrieval accuracy.
--   **P1: Implement Clickable Citations:** The frontend displays citations, but they are not clickable. This feature needs to be implemented in  to allow users to navigate directly to the source page or URL section.
+Upcoming Tasks:
+- P1: Implement Conversation Persistence (Store chat history threads in MongoDB).
+- P1: Establish CI Pipeline (GitHub Actions for linting + tests).
+- P1: Multi-tenant Foundation (Add Workspace/Course models, insert tenant metadata into ChromaDB payloads, filter retrieval by course).
+- P2: Production Ingestion Pipeline (Implement Redis + Celery for async background processing, track job progress, handle document versioning).
 
-**Future Tasks:**
--   **P2: Implement Reranking:** The PRD mentions reranking the top retrieval results to improve context quality before sending them to the LLM. This can be implemented in .
--   **PDF viewer with highlighted citations:** (Nice-to-have)
--   **Batch ingestion for entire course folders:** (Nice-to-have)
--   **Evaluation notebook using RAGAS for citation accuracy:** (Nice-to-have)
+Future Tasks:
+- P2: Observability & Reliability (Structured JSON logging, Redis rate-limiting, Prometheus metrics, Grafana dashboards).
+- P3: Evaluation Harness (Build golden test dataset, evaluate retrieval metrics like MRR and answer faithfulness).
+- P3: Cloud Deployment Setup (Production , runbooks).
 
 **Completed work in this session**
--   **Full-Stack Application Setup:** Established a FastAPI backend and a React frontend.
--   **User Authentication & RBAC:** Implemented JWT-based login/registration with 'Professor' and 'Student' roles, controlling access to features.
--   **Document Ingestion Pipeline:** Created a system to upload, parse, chunk, and embed various file types (PDF, DOCX, PPTX, TXT).
--   **Vector Search Backend:** Integrated ChromaDB for storing and querying document embeddings.
--   **Functional Backend API:** Developed endpoints for all core features (auth, ingestion, chat, admin).
--   **React Frontend UI:** Built a multi-tab user interface for all user interactions, including chat, document upload, and management.
--   **Document Deletion:** Added a feature for professors to delete ingested documents.
--   **Admin Panel:** Created a basic dashboard for professors to see usage stats and reset the database.
--   **Code Cleanup & Documentation:** Replaced an unsuccessful Gradio frontend attempt with React, removed all related files, and updated  and  to reflect the current architecture.
+- Phase 0 Planning & Architecture definition (DONE)
+- Generated , ,  (DONE)
+- Generated ADRs for multitenancy, job queues, and citation strategy (DONE)
+- Generated  and updated  (DONE)
+- Detailed Gap Analysis for SaaS transformation mapped to user scope A-E (DONE)
 
 **Earlier issues found/mentioned but not fixed**
-None. All identified issues during this session were addressed.
+- Issue 1: Synchronous ingestion blocks HTTP responses (Identified in gap analysis, to be fixed in Phase 3 / Celery integration).
+- Issue 2: Tokens are lost on frontend page refresh (Needs frontend localStorage implementation).
+- Issue 3: Web URL ingestion () is currently a non-functional placeholder.
 
 **Known issue recurrence from previous fork**
-- **Issue recurrence in previous fork:** None. This is the first session.
-- **Recurrence count:** 0
-- **Status:** RESOLVED
+- Issue recurrence in previous fork: None
+- Recurrence count: 0
+- Status: RESOLVED
 
 **Code Architecture**
 
 
 **Key Technical Concepts**
--   **Backend:** FastAPI, Pydantic
--   **Frontend:** React.js,  API for HTTP requests
--   **Database:** MongoDB (for metadata), ChromaDB (for vector storage)
--   **AI/ML:** Retrieval-Augmented Generation (RAG), Sentence Transformers for embeddings ()
--   **Authentication:** JSON Web Tokens (JWT)
--   **Deployment:** Supervisor for process management
+React.js, FastAPI, MongoDB (Metadata), ChromaDB (Embedded Vectors), Retrieval-Augmented Generation (RAG). 
+*Planned:* Celery, Redis, Prometheus, Grafana, OpenAI GPT.
 
 **key DB schema**
--   ** collection (in MongoDB):** Stores user information including , , hashed , and  ('student' or 'professor').
--   ** collection (in MongoDB):** Stores metadata for each uploaded document, such as uid=0(root) gid=0(root) groups=0(root), , , , , and .
--   ** collection (in MongoDB):** Logs each query with , , , , , and .
--   **ChromaDB collection:** Stores the vector embeddings of document chunks along with their corresponding metadata (e.g., , ).
+- : {email, full_name, password, role}
+- : {id, filename, source_type, status, user_email}
+- : {timestamp, question, answer, latency_ms}
+*(Planned tables: workspaces, courses, conversations, messages, jobs)*
 
 **changes in tech stack**
--   **Vector DB:** Switched from the user-selected **Qdrant** to **ChromaDB** after the agent failed to start the Qdrant Docker container.
--   **Frontend Framework:** Switched from the user-selected **Gradio** to **React** after encountering persistent compatibility errors and limitations with Gradio.
+- Added requirement for **Redis** and **Celery** (for background ingestion).
+- Added requirement for **Prometheus** and **Grafana**.
+- Pivoted from local Ollama to **OpenAI GPT** for LLM generation.
 
 **All files of reference**
--   : Main FastAPI application file defining all API endpoints.
--   : The single-file React component that renders the entire frontend UI.
--   : **Crucially, this file contains a mock LLM implementation.** It needs to be replaced.
--   : Implements the vector search logic.
--   : Abstraction for interacting with ChromaDB.
--   : Handles JWT creation and user authentication logic.
--   : Main project documentation, updated to reflect the React frontend.
--   : Guide to getting the application running.
+1.  (All planning files created in this session detailing the roadmap).
+2.  (Updated product requirements).
+3.  &  (Immediate targets for Auth security fixes).
+4.  (Target for OpenAI integration).
 
 **Areas that need refactoring**
--   : The entire file needs to be replaced with a real integration for an LLM like Ollama.
--   : Needs to be updated to support hybrid search (BM25 + vector).
--   : Currently a placeholder and needs a full implementation.
--   : The entire frontend is in a single large file. It should be broken down into smaller, reusable components (e.g., , , ) for better maintainability.
+- : Currently monolithic (454 lines). Will eventually need breaking down into .
+- : Monolithic UI component containing all tabs and logic.
 
 **key api endpoints**
--   : Creates a new user.
--   : Authenticates a user and returns a JWT.
--   : Handles file uploads for ingestion.
--   : Takes a user question and returns a RAG-generated answer.
--   : Lists all uploaded documents.
--   : Deletes a specified document.
--   : Retrieves usage statistics for the admin dashboard.
--   : Resets the knowledge base.
--   : Health check endpoint.
+- 
+- 
+- 
+- 
 
 **Critical Info for New Agent**
--   **Frontend is React, not Gradio:** The initial plan for Gradio was abandoned. All documentation has been updated, but be aware that early agent thoughts might reference Gradio. The React app is a single large file () and could benefit from refactoring.
--   **Vector DB is ChromaDB, not Qdrant:** The agent switched to ChromaDB due to initial  failures with Qdrant. The app is configured to use an on-disk ChromaDB instance.
--   **The LLM is MOCKED:** This is the most critical missing piece. The  file does **not** call any LLM. It simulates an answer by combining text from retrieved chunks. Your highest priority is to implement a real LLM integration using Ollama as per the project requirements.
--   **Missing Core Features:** Hybrid search (BM25) and web URL ingestion are required but not implemented.
+1. **NO REWRITES:** The user strictly mandates working *in-place* on the existing codebase. Break work into small, iterative PR-style chunks. Do not tear down the existing app.
+2. **CHANGE OF LLM:** The user explicitly stated: *Assume I want OpenAI GPT integration instead of mock/Ollama generation*. You **MUST** use the  to retrieve the playbook for OpenAI integration. Use the Emergent LLM Key.
+3. **BROKEN AUTH:** The current API routes accept a  form parameter instead of properly validating the JWT token from headers. This is a critical security flaw identified in the gap analysis and must be prioritized.
+4. **PENDING USER ACTION:** The previous agent ended by presenting the Gap Analysis and asking the user to confirm starting Sprint 1: Fix Auth + Integrate OpenAI. Check the next user message to see if they approved or requested adjustments before writing code.
 
 **documents and test reports created in this job**
--   /app/README.md
--   /app/QUICKSTART.md
--   /app/DEPLOYMENT.md
--   /app/API_GUIDE.md
--   /app/STATUS.md
--   /app/tests/test_system.py (A simple backend test script)
+- 
+- 
+- 
+- 
+- 
+- 
+- 
+- 
+- 
 
 **Last 10 User Messages and any pending HUMAN messages**
-1.  **User asks for timesheet breakdown:** Requested a 5-day and 15-day timesheet based on the work done. Agent provided a detailed breakdown. (Completed)
-2.  **User asks for interview questions:** Requested interview questions and answers related to the project. Agent provided a comprehensive guide. (Completed)
-3.  **User asks for cleanup:** Asked the agent to remove the unused Gradio files and update the documentation to reflect the React frontend. (Completed)
-4.  **User asks about frontend:** Questioned which frontend (Gradio or React) is being used. Agent clarified it's React. (Completed)
-5.  **User asks about password:** Got confused about the Incorrect password prompt for the Code Server. Agent clarified this is different from the application password and directed the user to support. (Completed)
-6.  **User can't see trash icon:** Reported not seeing the delete icon. Agent diagnosed it as a role-based access issue (user was logged in as a student) and updated the UI to make the user's role clearer. (Completed)
-7.  **User asks for delete feature:** Requested the ability to remove an uploaded document. Agent implemented the backend API and frontend UI for this feature. (Completed)
-8.  **User reports poor answer quality:** Stated that the answers were just references. Agent improved the mock generator to provide more coherent text and remove artifacts. (Completed)
-9.  **User reports login is not responding:** Agent diagnosed it as a resource overload issue, stopped the unused Gradio service to free up memory, and confirmed the backend API was responsive. (Completed)
-10. **User reports blank app preview:** Sent a screenshot of a blank page. Agent identified the Gradio frontend was failing and pivoted to building a React UI. (Completed)
+- User directed the agent to act as Staff Engineer and transition the RAG app to a 9-month scope SaaS platform with strict architectural planning first.
+- Agent delivered Phase 0 (Planning) docs.
+- User clarified: Do not modify code yet. Produce a gap analysis... Assume I want OpenAI GPT integration instead of mock/Ollama.
+- Agent provided the detailed gap analysis and proposed starting Phase 1 (Core Fixes: Auth + OpenAI). (Awaiting user confirmation to proceed).
 
 **Project Health Check:**
--   **Broken:** The core requirement of using a real LLM (Ollama) for generation is not implemented. Website URL ingestion is non-functional.
--   **Mocked:** The entire answer generation process in  is a mock.
+- Broken: Backend route protection (JWT is generated but not enforced).
+- Mocked:  (LLM functionality is fully simulated).
 
 **3rd Party Integrations**
--   None have been formally integrated using the integration agent. The plan requires **Ollama**, but it has not been implemented.
+- OpenAI GPT (Text Generation) — uses Emergent LLM Key (Planned, requires ).
 
 **Testing status**
--   **Testing agent used after significant changes:** NO
--   **Troubleshoot agent used after agent stuck in loop:** NO
--   **Test files created:** [] (This script tests the backend API endpoints for upload, ask, and stats).
--   **Known regressions:** None.
+- Testing agent used after significant changes: NO (No code was modified in this session).
+- Troubleshoot agent used after agent stuck in loop: NO
+- Test files created: None this session.
+- Known regressions: None.
 
 **Credentials to test flow:**
-The application uses a custom JWT authentication system. You must register a new user account through the UI to test the application. You can register as a 'Professor' to access all features or as a 'Student' for view-only access.
+Use UI to register a test user. Note that currently tokens are lost upon page refresh.
 
 **What agent forgot to execute**
--   **Integrate Ollama LLM:** The agent implemented a mock generator instead of integrating a real LLM as required by the problem statement.
--   **Implement Hybrid Search:** The agent only implemented vector search, omitting the required BM25 keyword search component.
--   **Implement Web URL Ingestion:** A placeholder was created, but the functionality to crawl and ingest content from websites was not implemented.
--   **Use :** The agent did not call the integration agent for the Ollama integration, which is a violation of the system prompt guidelines.</analysis>
+Nothing was forgotten. The agent followed instructions perfectly by stopping at the Gap Analysis and awaiting user authorization before touching the code.
+
+**Debugging checklist for current issue**
+Issue: Enforce JWT Auth on protected routes
+Backend files to check: 
+-  (Ensure  properly decodes the Bearer token and handles JWTError).
+-  (Inject  into all protected routes instead of relying on form fields).</analysis>
