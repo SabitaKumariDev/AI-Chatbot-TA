@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import './App.css';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './components/ui/card';
@@ -7,7 +7,7 @@ import { Label } from './components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs';
 import { Textarea } from './components/ui/textarea';
 import { toast, Toaster } from 'sonner';
-import { Upload, Send, BookOpen, Database, BarChart3, Trash2, Plus, MessageSquare, BookOpenCheck } from 'lucide-react';
+import { Upload, Send, BookOpen, Database, BarChart3, Trash2, Plus, MessageSquare, BookOpenCheck, Link, CheckCircle, XCircle, Loader, Clock } from 'lucide-react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL + '/api';
 
@@ -30,6 +30,10 @@ function App() {
   const [isProfessorReg, setIsProfessorReg] = useState(false);
   // Course creation form
   const [newCourseForm, setNewCourseForm] = useState({ name: '', code: '', description: '' });
+  // Async ingestion jobs
+  const [uploadJobs, setUploadJobs] = useState([]);
+  const [webUrl, setWebUrl] = useState('');
+  const pollIntervalsRef = useRef({});  // job_id → intervalId
 
   const messagesEndRef = useRef(null);
 
@@ -141,10 +145,68 @@ function App() {
     }
   };
 
-  // Upload document
+  // ─── Async ingestion helpers ──────────────────────────────────────────────
+
+  // Start polling a job every 2s until terminal state
+  const startPolling = useCallback((job_id) => {
+    if (pollIntervalsRef.current[job_id]) return; // already polling
+    const interval = setInterval(async () => {
+      try {
+        const resp = await authFetch(`${API_URL}/jobs/${job_id}`);
+        if (resp.status === 401) { clearInterval(interval); return; }
+        const job = await resp.json();
+        setUploadJobs(prev => prev.map(j => j.job_id === job_id ? { ...j, ...job } : j));
+        if (['completed', 'failed'].includes(job.status)) {
+          clearInterval(interval);
+          delete pollIntervalsRef.current[job_id];
+          if (job.status === 'completed') {
+            toast.success(`Ingestion complete: ${job.filename || job.url} (${job.chunks_created} chunks)`);
+          } else {
+            toast.error(`Ingestion failed: ${job.error || 'Unknown error'}`);
+          }
+        }
+      } catch {
+        clearInterval(interval);
+        delete pollIntervalsRef.current[job_id];
+      }
+    }, 2000);
+    pollIntervalsRef.current[job_id] = interval;
+  }, []); // eslint-disable-line
+
+  // Load recent jobs for the upload tab
+  const loadJobs = async () => {
+    try {
+      const resp = await authFetch(`${API_URL}/jobs?limit=10`);
+      const data = await resp.json();
+      const jobs = (data.jobs || []).map(j => ({
+        job_id: j.id,
+        filename: j.filename,
+        url: j.url,
+        input_type: j.input_type,
+        status: j.status,
+        progress: j.progress,
+        current_step: j.current_step,
+        error: j.error,
+        chunks_created: j.chunks_created,
+        created_at: j.created_at,
+      }));
+      setUploadJobs(jobs);
+      // Resume polling for any in-progress jobs
+      jobs.forEach(j => {
+        if (['queued', 'processing', 'retrying'].includes(j.status)) {
+          startPolling(j.job_id);
+        }
+      });
+    } catch (err) {
+      if (err.message !== 'Session expired') console.error('Error loading jobs:', err);
+    }
+  };
+
+  // Upload document (now async — enqueues Celery job)
   const handleUpload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    e.target.value = ''; // reset input
 
     const formData = new FormData();
     formData.append('file', file);
@@ -155,7 +217,17 @@ function App() {
       const response = await authFetch(`${API_URL}/ingest/upload`, { method: 'POST', body: formData });
       const result = await response.json();
       if (response.ok) {
-        toast.success(`${result.message} - ${result.chunks_created} chunks created`);
+        const jobEntry = {
+          job_id: result.job_id,
+          filename: result.filename,
+          input_type: 'file',
+          status: 'queued',
+          progress: 0,
+          current_step: 'queued',
+        };
+        setUploadJobs(prev => [jobEntry, ...prev]);
+        startPolling(result.job_id);
+        toast.success(`"${result.filename}" queued for processing`);
       } else {
         toast.error(result.detail || 'Upload failed');
       }
@@ -163,6 +235,44 @@ function App() {
       if (error.message !== 'Session expired') toast.error('Error: ' + error.message);
     }
     setLoading(false);
+  };
+
+  // Ingest a URL (async — enqueues Celery job)
+  const handleWebIngest = async (e) => {
+    e.preventDefault();
+    if (!webUrl.trim()) return;
+    const url = webUrl.trim();
+    setWebUrl('');
+
+    const formData = new URLSearchParams();
+    formData.append('url', url);
+    if (selectedCourseId) formData.append('course_id', selectedCourseId);
+
+    try {
+      const response = await authFetch(`${API_URL}/ingest/web`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: formData.toString(),
+      });
+      const result = await response.json();
+      if (response.ok) {
+        const jobEntry = {
+          job_id: result.job_id,
+          url: result.url,
+          input_type: 'url',
+          status: 'queued',
+          progress: 0,
+          current_step: 'queued',
+        };
+        setUploadJobs(prev => [jobEntry, ...prev]);
+        startPolling(result.job_id);
+        toast.success('URL queued for ingestion');
+      } else {
+        toast.error(result.detail || 'URL ingestion failed');
+      }
+    } catch (error) {
+      if (error.message !== 'Session expired') toast.error('Error: ' + error.message);
+    }
   };
 
   // Ask question — uses SSE streaming endpoint
@@ -532,7 +642,7 @@ function App() {
         <Tabs defaultValue="chat" className="space-y-4">
           <TabsList className={`grid w-full ${user.role === 'professor' ? 'grid-cols-4' : 'grid-cols-3'}`}>
             <TabsTrigger value="chat"><Send className="w-4 h-4 mr-2" />Chat</TabsTrigger>
-            <TabsTrigger value="upload"><Upload className="w-4 h-4 mr-2" />Upload</TabsTrigger>
+            <TabsTrigger value="upload" onClick={loadJobs}><Upload className="w-4 h-4 mr-2" />Upload</TabsTrigger>
             <TabsTrigger value="docs" onClick={loadDocuments}><BookOpen className="w-4 h-4 mr-2" />Documents</TabsTrigger>
             {user.role === 'professor' && (
               <TabsTrigger value="admin" onClick={() => { loadStats(); loadCourses(); }}><BarChart3 className="w-4 h-4 mr-2" />Admin</TabsTrigger>
@@ -675,44 +785,120 @@ function App() {
 
           {/* Upload Tab */}
           <TabsContent value="upload">
-            <Card>
-              <CardHeader>
-                <CardTitle>Upload Materials</CardTitle>
-                <CardDescription>Upload PDF, DOCX, PPTX, or TXT files</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {courses.length > 0 && (
+            <div className="space-y-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Upload Materials</CardTitle>
+                  <CardDescription>Files are processed asynchronously — upload returns immediately</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {courses.length > 0 && (
+                    <div>
+                      <Label htmlFor="upload-course-select">Course (optional)</Label>
+                      <select
+                        id="upload-course-select"
+                        className="w-full p-2 border rounded bg-white"
+                        value={selectedCourseId}
+                        onChange={e => setSelectedCourseId(e.target.value)}
+                        data-testid="upload-course-select"
+                      >
+                        <option value="">General Knowledge Base</option>
+                        {courses.map(c => (
+                          <option key={c.id} value={c.id}>{c.code}: {c.name}</option>
+                        ))}
+                      </select>
+                      <p className="text-xs text-gray-400 mt-1">Documents tagged to a course are retrieved only when that course is active in Chat.</p>
+                    </div>
+                  )}
+                  {/* File Upload */}
                   <div>
-                    <Label htmlFor="upload-course-select">Course (optional)</Label>
-                    <select
-                      id="upload-course-select"
-                      className="w-full p-2 border rounded bg-white"
-                      value={selectedCourseId}
-                      onChange={e => setSelectedCourseId(e.target.value)}
-                      data-testid="upload-course-select"
-                    >
-                      <option value="">General Knowledge Base</option>
-                      {courses.map(c => (
-                        <option key={c.id} value={c.id}>{c.code}: {c.name}</option>
-                      ))}
-                    </select>
-                    <p className="text-xs text-gray-400 mt-1">Documents tagged to a course are retrieved only when that course is active in Chat.</p>
+                    <Label htmlFor="file-upload">Upload File (PDF, DOCX, PPTX, TXT)</Label>
+                    <Input
+                      id="file-upload"
+                      type="file"
+                      accept=".pdf,.docx,.pptx,.txt"
+                      onChange={handleUpload}
+                      disabled={loading}
+                      data-testid="file-upload-input"
+                    />
+                    <p className="text-sm text-gray-500 mt-1">Supported: PDF, DOCX, PPTX, TXT</p>
                   </div>
-                )}
-                <div>
-                  <Label htmlFor="file-upload">Select File</Label>
-                  <Input
-                    id="file-upload"
-                    type="file"
-                    accept=".pdf,.docx,.pptx,.txt"
-                    onChange={handleUpload}
-                    disabled={loading}
-                    data-testid="file-upload-input"
-                  />
-                  <p className="text-sm text-gray-500 mt-2">Supported: PDF, DOCX, PPTX, TXT</p>
-                </div>
-              </CardContent>
-            </Card>
+                  {/* URL Ingestion */}
+                  <div>
+                    <Label>Ingest from URL</Label>
+                    <form onSubmit={handleWebIngest} className="flex gap-2">
+                      <Input
+                        type="url"
+                        placeholder="https://example.com/page"
+                        value={webUrl}
+                        onChange={e => setWebUrl(e.target.value)}
+                        data-testid="web-url-input"
+                      />
+                      <Button type="submit" variant="outline" disabled={!webUrl.trim()} data-testid="ingest-url-btn">
+                        <Link className="w-4 h-4 mr-1" /> Ingest
+                      </Button>
+                    </form>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Ingestion Jobs List */}
+              {uploadJobs.length > 0 && (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base">Ingestion Jobs</CardTitle>
+                    <CardDescription>Recent processing activity</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {uploadJobs.map((job, i) => (
+                      <div key={job.job_id} className="border rounded-md p-3 space-y-1" data-testid={`job-item-${i}`}>
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {job.status === 'completed' && <CheckCircle className="w-4 h-4 text-green-500 flex-shrink-0" />}
+                            {job.status === 'failed' && <XCircle className="w-4 h-4 text-red-500 flex-shrink-0" />}
+                            {['queued', 'processing', 'retrying'].includes(job.status) && (
+                              <Loader className="w-4 h-4 text-blue-500 animate-spin flex-shrink-0" />
+                            )}
+                            <span className="text-sm font-medium truncate" data-testid={`job-filename-${i}`}>
+                              {job.filename || job.url || 'Unknown'}
+                            </span>
+                          </div>
+                          <span className={`text-xs px-2 py-0.5 rounded-full flex-shrink-0 ml-2 ${
+                            job.status === 'completed' ? 'bg-green-100 text-green-700' :
+                            job.status === 'failed' ? 'bg-red-100 text-red-700' :
+                            job.status === 'retrying' ? 'bg-yellow-100 text-yellow-700' :
+                            'bg-blue-100 text-blue-700'
+                          }`} data-testid={`job-status-${i}`}>
+                            {job.status}
+                          </span>
+                        </div>
+                        {/* Progress bar */}
+                        {job.status !== 'failed' && (
+                          <div className="w-full bg-gray-100 rounded-full h-1.5">
+                            <div
+                              className={`h-1.5 rounded-full transition-all duration-500 ${
+                                job.status === 'completed' ? 'bg-green-500' : 'bg-blue-500'
+                              }`}
+                              style={{ width: `${job.progress || 0}%` }}
+                              data-testid={`job-progress-${i}`}
+                            />
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between text-xs text-gray-500">
+                          <span data-testid={`job-step-${i}`}>{job.current_step}</span>
+                          {job.chunks_created != null && (
+                            <span>{job.chunks_created} chunks</span>
+                          )}
+                          {job.error && (
+                            <span className="text-red-500 truncate max-w-xs" title={job.error}>{job.error}</span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              )}
+            </div>
           </TabsContent>
 
           {/* Documents Tab */}

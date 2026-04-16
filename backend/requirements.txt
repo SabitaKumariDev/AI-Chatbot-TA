@@ -179,3 +179,6 @@ websockets==16.0
 xlsxwriter==3.2.9
 yarl==1.23.0
 zipp==3.23.0
+celery==5.6.3
+kombu==5.6.2
+redis==7.4.0

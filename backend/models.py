@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Optional, Dict, Any
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid
 
 # ─── Auth Models ──────────────────────────────────────────────────────────────
@@ -53,6 +53,28 @@ class Course(BaseModel):
     description: str = ""
     instructor_id: str  # user email
     created_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
+
+class IngestionJob(BaseModel):
+    """Tracks the lifecycle of an async ingestion job."""
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str                          # user email
+    workspace_id: Optional[str] = None
+    course_id: Optional[str] = None
+    input_type: str                        # 'file' or 'url'
+    filename: Optional[str] = None         # original filename (file uploads)
+    file_ext: Optional[str] = None         # e.g. 'pdf', 'docx'
+    url: Optional[str] = None              # source URL
+    temp_file_path: Optional[str] = None   # transient — cleaned after processing
+    status: str = 'queued'                 # queued | processing | completed | failed | retrying
+    progress: int = 0                      # 0-100
+    current_step: str = 'queued'           # queued | parsing | chunking | embedding | indexing | completed | failed
+    error: Optional[str] = None
+    document_id: Optional[str] = None
+    chunks_created: Optional[int] = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    updated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
 
 # ─── Document Models ──────────────────────────────────────────────────────────
 

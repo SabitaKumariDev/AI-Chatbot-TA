@@ -1,0 +1,84 @@
+{
+  "summary": "P1a Async Ingestion Pipeline testing complete. 11/11 pipeline backend tests PASSED. 20/20 Sprint 3 regression tests PASSED. Frontend Upload tab loads correctly with file upload + URL ingest form + job list. File upload returns immediately (non-blocking, <600ms). Celery worker processes jobs end-to-end (txt, url). 2 frontend bugs found: polling stale closure (progress bar doesn't update in real-time) and wrong error message for unsupported file type.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "startPolling (App.js ~line 151)",
+        "issue": "useCallback with empty dependency array [] captures stale authFetch from initial render (token=null). All polling requests send 'Authorization: Bearer null', get 401, and stop. Progress bar never updates in real-time while Celery processes. User only sees updated status by clicking the Upload tab again (loadJobs()).",
+        "selector": "startPolling useCallback deps",
+        "priority": "HIGH",
+        "rca": "const startPolling = useCallback((job_id) => { ... authFetch ... }, []); — authFetch captures token from initial render (null). Fix: use tokenRef = useRef(token); useEffect(() => { tokenRef.current = token; }, [token]); then in authFetch inside startPolling use tokenRef.current instead of token.",
+        "fix": "Add tokenRef = useRef(null), update in useEffect([token]), read tokenRef.current inside the polling authFetch headers"
+      },
+      {
+        "component": "handleUpload error path (App.js ~line 230)",
+        "issue": "When an unsupported file type (.exe) is uploaded and backend returns 400 with {'detail': 'Unsupported file type: exe'}, the toast shows 'Error: Failed to execute clone on Response: Response body is already used' instead of 'Unsupported file type: exe'. The .exe file is CORRECTLY rejected (not added to jobs list). Only the error message is wrong.",
+        "selector": "[data-testid=\"file-upload-input\"]",
+        "priority": "MEDIUM",
+        "rca": "response.json() fails with 'clone' error when response body is consumed before handleUpload can read it. Possibly a service worker or proxy consuming the 400 response body. Fix: use response.text() then JSON.parse() to be more resilient, or add try-catch around response.json() with fallback to 'Upload failed'."
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_pipeline.py",
+    "/app/test_reports/pytest/pytest_pipeline.xml",
+    "/app/backend/tests/test_sprint3.py",
+    "/app/test_reports/pytest/pytest_sprint3_regression.xml"
+  ],
+  "action_items": [
+    "FIX HIGH: startPolling stale closure — use tokenRef pattern to ensure authFetch in polling always sends the current token. Without this, progress bar polling never works (all polls return 401).",
+    "FIX MEDIUM: handleUpload error handling for 400 response — wrap response.json() in try-catch with fallback message, or switch to response.text() + JSON.parse() to avoid 'clone' body-already-used error when displaying unsupported file type rejection message."
+  ],
+  "critical_code_review_comments": [
+    "startPolling useCallback(fn, []) stale closure: authFetch inside captures token=null from initial render. This is a classic React stale closure anti-pattern. Fix: const tokenRef = useRef(token); useEffect(() => { tokenRef.current = token; }, [token]); and update authFetch to use tokenRef.current in the Authorization header.",
+    "handleUpload error path: response.json() may fail with 'body already used' for error responses in some proxy/middleware setups. More defensive: const text = await response.text(); const result = JSON.parse(text); or wrap in try-catch.",
+    "test_sprint3.py BASE_URL reads from REACT_APP_BACKEND_URL env var — if run with only API_URL set (as documented in review_request), tests fail with MissingSchema. Should also check for API_URL env var as fallback."
+  ],
+  "updated_files": [],
+  "success_rate": {
+    "backend": "100% (11/11 pipeline + 20/20 sprint3 regression = 31/31 tests passed)",
+    "frontend": "80% (core flow works: upload queuing, URL ingest, job list, course selector, chat, conversations; 2 bugs: polling stale closure + wrong error message for .exe)"
+  },
+  "test_credentials": {
+    "professor": "professor@classroom.edu / ProfPass123!",
+    "student": "testuser@classrag.io / Test1234!",
+    "professor_code": "classroom-rag-prof-2026"
+  },
+  "seed_data_creation": "Backend tests created jobs: test_ml.txt, course_doc.txt, gradient.txt, overfit.txt, supervised.txt (completed), ghost.txt (failed - expected). Playwright tests created: tmpghjk3mmf.txt, tmpfk3x4sw_.txt, tmpXXXXX.txt (all completed by Celery), https://en.wikipedia.org/wiki/Artificial_intelligence URL (completed, 274 chunks).",
+  "features_verified": [
+    "1. Upload tab loads with file upload + URL ingest form visible — PASS",
+    "2. File upload (small TXT) returns immediately (556ms) — no long HTTP wait — shows job queued toast — PASS",
+    "3. Job progress bar appears — PRESENT in UI — but does NOT update while Celery processes (polling stale closure bug) — PARTIAL",
+    "4. Job shows completed status after Celery worker finishes (visible via loadJobs on tab click) — PASS",
+    "5. URL ingestion form submits and shows queued job — PASS (Wikipedia URL completed with 274 chunks)",
+    "6. Unsupported file type (.exe) returns 400 backend (PASS), but UI shows wrong error toast ('clone' error) — PARTIAL",
+    "7. GET /api/jobs/{job_id} returns status/progress/current_step without temp_file_path — PASS",
+    "8. GET /api/jobs returns list of jobs with correct fields — PASS",
+    "9. Job created by professor cannot be fetched by different user (404) — PASS (test_job_cross_user_isolation PASSED)",
+    "10. Sprint 3 flows: professor login, conversation sidebar, chat streaming with citations — PASS",
+    "11. Upload tab course selector works with courses list — PASS"
+  ],
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "P1a pipeline fully working at backend level. All 11 pipeline tests + 20 Sprint 3 regression tests pass. 2 frontend bugs need fixing: (1) startPolling stale closure causing 401 on polls (fix: tokenRef pattern), (2) handleUpload 400 error shows wrong toast (fix: try-catch around response.json()). After fixes, re-test: upload a TXT file, stay on Upload tab, verify status changes from queued→parsing→chunking→embedding→indexing→completed in real-time. Also verify .exe rejection shows 'Unsupported file type' toast. Run tests with: cd /app/backend && REACT_APP_BACKEND_URL=http://localhost:8001 python -m pytest tests/test_sprint3.py tests/test_pipeline.py -v",
+  "rca_of_issues": {
+    "polling_stale_closure": {
+      "bug": "startPolling real-time updates not working",
+      "root_cause": "useCallback(fn, []) freezes the closure at mount time. authFetch inside captures token=null from initial render. Polling always sends 'Authorization: Bearer null' → backend returns 401 → polling stops after first attempt.",
+      "reproduction": "Login, go to Upload tab, upload TXT file, observe job stays 'queued' indefinitely while console shows 401 on /api/jobs/{id} requests",
+      "mitigation": "Add tokenRef = useRef(null); useEffect(() => { tokenRef.current = token; }, [token]); Use tokenRef.current in the Authorization header inside startPolling's authFetch instead of token."
+    },
+    "exe_error_message": {
+      "bug": "Wrong error toast for unsupported file type (.exe)",
+      "root_cause": "response.json() fails with 'Failed to execute clone on Response: Response body is already used'. Likely a service worker or proxy layer consuming the 400 response body before handleUpload reads it.",
+      "reproduction": "Remove 'accept' attribute from file input, upload .exe file, observe toast",
+      "mitigation": "Wrap response.json() in try-catch: try { const result = await response.json(); } catch(e) { toast.error('Upload failed'); return; }"
+    }
+  }
+}

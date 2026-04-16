@@ -1,0 +1,227 @@
+"""
+Async ingestion task for ClassroomRAG.
+
+Handles the full ingestion pipeline:
+  upload / URL fetch  →  parse  →  chunk  →  embed  →  index  →  persist metadata
+
+All progress is tracked in MongoDB ingestion_jobs collection.
+"""
+import os
+import sys
+from pathlib import Path
+from datetime import datetime, timezone
+
+from pymongo import MongoClient
+
+ROOT_DIR = Path(__file__).parent.parent
+# Ensure backend modules are importable
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from dotenv import load_dotenv
+load_dotenv(ROOT_DIR / '.env')
+
+from celery_app import celery_app
+
+# ─── Lazy RAG component initialization ────────────────────────────────────────
+# Initialized once per worker process, not per task.
+_rag = None
+
+
+def _get_rag():
+    global _rag
+    if _rag is None:
+        from rag.embeddings import create_embedding_model
+        from rag.vector_store import VectorStore
+        from rag.chunker import create_chunks_with_metadata
+
+        embedding_model = create_embedding_model()
+        vector_store = VectorStore(
+            persist_directory=os.environ.get('CHROMA_PERSIST_DIR', './data/chroma'),
+            embedding_dim=embedding_model.dimension,
+        )
+        vector_store.create_collection()
+        _rag = {
+            'embedding_model': embedding_model,
+            'vector_store': vector_store,
+            'create_chunks': create_chunks_with_metadata,
+        }
+    return _rag
+
+
+# ─── MongoDB helpers (sync pymongo) ───────────────────────────────────────────
+
+def _get_db():
+    client = MongoClient(os.environ['MONGO_URL'])
+    db = client[os.environ['DB_NAME']]
+    return client, db
+
+
+def _update_job(db, job_id: str, updates: dict):
+    updates['updated_at'] = datetime.now(timezone.utc).isoformat()
+    db.ingestion_jobs.update_one({'id': job_id}, {'$set': updates})
+
+
+# ─── Celery task ──────────────────────────────────────────────────────────────
+
+@celery_app.task(
+    bind=True,
+    name='tasks.ingestion.process_ingestion_job',
+    max_retries=3,
+    default_retry_delay=30,
+    acks_late=True,
+)
+def process_ingestion_job(self, job_id: str):
+    """
+    Process an ingestion job end-to-end.
+
+    Stages and progress:
+      queued (0) → parsing (15) → chunking (40) → embedding (65) → indexing (85) → completed (100)
+    """
+    client, db = _get_db()
+
+    try:
+        job = db.ingestion_jobs.find_one({'id': job_id}, {'_id': 0})
+        if not job:
+            return {'status': 'error', 'message': f'Job {job_id} not found'}
+
+        _update_job(db, job_id, {
+            'status': 'processing',
+            'current_step': 'parsing',
+            'progress': 15,
+        })
+
+        # ── 1. Parse ────────────────────────────────────────────────────────
+        extracted_data = None
+
+        if job['input_type'] == 'file':
+            temp_path = job.get('temp_file_path')
+            filename = job.get('filename', '')
+            ext = filename.lower().rsplit('.', 1)[-1] if '.' in filename else ''
+
+            with open(temp_path, 'rb') as fh:
+                file_bytes = fh.read()
+
+            if ext == 'pdf':
+                from ingestion.pdf_parser import extract_text_from_pdf
+                extracted_data = extract_text_from_pdf(file_bytes, filename)
+            elif ext == 'docx':
+                from ingestion.docx_parser import extract_text_from_docx
+                extracted_data = extract_text_from_docx(file_bytes, filename)
+            elif ext == 'pptx':
+                from ingestion.pptx_parser import extract_text_from_pptx
+                extracted_data = extract_text_from_pptx(file_bytes, filename)
+            elif ext == 'txt':
+                from ingestion.txt_parser import extract_text_from_txt
+                extracted_data = extract_text_from_txt(file_bytes, filename)
+            else:
+                raise ValueError(f'Unsupported file type: {ext}')
+
+        elif job['input_type'] == 'url':
+            from ingestion.web_parser import extract_text_from_url
+            allowed = (
+                os.environ.get('ALLOW_CRAWL_DOMAINS', '').split(',')
+                if os.environ.get('ALLOW_CRAWL_DOMAINS')
+                else None
+            )
+            extracted_data = extract_text_from_url(job['url'], allowed)
+            if not extracted_data:
+                raise ValueError(f"No content extracted from URL: {job['url']}")
+        else:
+            raise ValueError(f"Unknown input_type: {job['input_type']}")
+
+        # ── 2. Chunk ─────────────────────────────────────────────────────────
+        _update_job(db, job_id, {'current_step': 'chunking', 'progress': 40})
+
+        rag = _get_rag()
+        chunk_size = int(os.environ.get('CHUNK_SIZE', 800))
+        chunk_overlap = int(os.environ.get('CHUNK_OVERLAP', 100))
+        chunks = rag['create_chunks'](extracted_data, chunk_size, chunk_overlap)
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        for chunk in chunks:
+            chunk['uploaded_by'] = job.get('user_id')
+            chunk['uploaded_at'] = now_iso
+            if job.get('course_id'):
+                chunk['course_id'] = job['course_id']
+
+        # ── 3. Embed ─────────────────────────────────────────────────────────
+        _update_job(db, job_id, {'current_step': 'embedding', 'progress': 65})
+
+        texts = [c['text'] for c in chunks]
+        embeddings = rag['embedding_model'].encode(texts)
+
+        # ── 4. Index ─────────────────────────────────────────────────────────
+        _update_job(db, job_id, {'current_step': 'indexing', 'progress': 85})
+
+        rag['vector_store'].add_chunks(chunks, embeddings.tolist())
+
+        # ── 5. Persist document metadata ─────────────────────────────────────
+        import uuid
+        source_type = job.get('file_ext') or ('web' if job['input_type'] == 'url' else 'file')
+        doc_id = str(uuid.uuid4())
+        doc = {
+            'id': doc_id,
+            'filename': job.get('filename') or job.get('url', ''),
+            'source_type': source_type,
+            'total_chunks': len(chunks),
+            'uploaded_by': job.get('user_id'),
+            'course_id': job.get('course_id'),
+            'uploaded_at': now_iso,
+            'status': 'completed',
+        }
+        db.documents.insert_one(doc)
+
+        # ── 6. Cleanup temp file ──────────────────────────────────────────────
+        if job['input_type'] == 'file' and job.get('temp_file_path'):
+            try:
+                os.unlink(job['temp_file_path'])
+            except OSError:
+                pass
+
+        # ── 7. Mark completed ─────────────────────────────────────────────────
+        _update_job(db, job_id, {
+            'status': 'completed',
+            'current_step': 'completed',
+            'progress': 100,
+            'document_id': doc_id,
+            'chunks_created': len(chunks),
+        })
+
+        return {'status': 'completed', 'job_id': job_id, 'chunks_created': len(chunks)}
+
+    except Exception as exc:
+        error_msg = str(exc)
+        retry_count = self.request.retries
+
+        if retry_count >= self.max_retries:
+            # Final failure — clean up temp file and mark failed
+            job = db.ingestion_jobs.find_one({'id': job_id}, {'_id': 0}) or {}
+            if job.get('input_type') == 'file' and job.get('temp_file_path'):
+                try:
+                    os.unlink(job['temp_file_path'])
+                except OSError:
+                    pass
+            _update_job(db, job_id, {
+                'status': 'failed',
+                'current_step': 'failed',
+                'error': error_msg,
+            })
+            client.close()
+            return {'status': 'failed', 'error': error_msg}
+
+        # Transient failure — mark retrying, then raise to trigger Celery retry
+        backoff = 30 * (2 ** retry_count)  # 30s, 60s, 120s
+        _update_job(db, job_id, {
+            'status': 'retrying',
+            'current_step': f'retrying (attempt {retry_count + 1}/{self.max_retries})',
+            'error': error_msg,
+        })
+        client.close()
+        raise self.retry(exc=exc, countdown=backoff)
+
+    finally:
+        try:
+            client.close()
+        except Exception:
+            pass

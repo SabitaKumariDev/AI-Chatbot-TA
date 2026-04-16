@@ -16,7 +16,8 @@ import time
 from models import (
     User, UserCreate, RegisterRequest, UserLogin, Token,
     Document, QueryRequest, QueryResponse,
-    QueryLog, UsageStats, Course, Workspace, Conversation, ConversationMessage
+    QueryLog, UsageStats, Course, Workspace, Conversation, ConversationMessage,
+    IngestionJob,
 )
 
 # Import auth
@@ -25,17 +26,16 @@ from auth import (
     get_current_user, require_professor, get_user_by_email
 )
 
-# Import parsers
-from ingestion.pdf_parser import extract_text_from_pdf
-from ingestion.docx_parser import extract_text_from_docx
-from ingestion.pptx_parser import extract_text_from_pptx
-from ingestion.txt_parser import extract_text_from_txt
-from ingestion.web_parser import extract_text_from_url
+# Import parsers — used by Celery tasks (kept for backward compat imports)
+# from ingestion.pdf_parser import extract_text_from_pdf   # now in tasks/ingestion.py
+# from ingestion.docx_parser import extract_text_from_docx
+# from ingestion.pptx_parser import extract_text_from_pptx
+# from ingestion.txt_parser import extract_text_from_txt
+# from ingestion.web_parser import extract_text_from_url
 
 # Import RAG components
 from rag.embeddings import create_embedding_model
 from rag.vector_store import VectorStore
-from rag.chunker import create_chunks_with_metadata
 from rag.retriever import HybridRetriever
 from rag.generator import create_generator
 
@@ -44,6 +44,13 @@ load_dotenv(ROOT_DIR / '.env')
 
 # MongoDB – connection is lazy; get_db() reads env vars on first request.
 from database import get_db, close_db
+
+# Celery task import
+from tasks.ingestion import process_ingestion_job
+
+# Upload temp directory
+UPLOAD_DIR = Path('/tmp/classrag_uploads')
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 # Initialize RAG components
 embedding_model = create_embedding_model()
@@ -128,134 +135,124 @@ async def upload_document(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Upload and process a document.
+    Enqueue an async ingestion job for an uploaded file.
+    Returns immediately with job_id and status='queued'.
     """
     try:
-        start_time = time.time()
-        
-        # Read file content
-        file_content = await file.read()
         filename = file.filename
-        
-        # Determine file type and parse
-        file_ext = filename.lower().split('.')[-1]
-        
-        if file_ext == 'pdf':
-            extracted_data = extract_text_from_pdf(file_content, filename)
-        elif file_ext == 'docx':
-            extracted_data = extract_text_from_docx(file_content, filename)
-        elif file_ext == 'pptx':
-            extracted_data = extract_text_from_pptx(file_content, filename)
-        elif file_ext == 'txt':
-            extracted_data = extract_text_from_txt(file_content, filename)
-        else:
+        file_ext = filename.lower().rsplit('.', 1)[-1] if '.' in filename else ''
+
+        if file_ext not in ('pdf', 'docx', 'pptx', 'txt'):
             raise HTTPException(status_code=400, detail=f"Unsupported file type: {file_ext}")
-        
-        # Create chunks
-        chunk_size = int(os.environ.get('CHUNK_SIZE', 800))
-        chunk_overlap = int(os.environ.get('CHUNK_OVERLAP', 100))
-        chunks = create_chunks_with_metadata(extracted_data, chunk_size, chunk_overlap)
-        
-        # Generate embeddings
-        chunk_texts = [chunk['text'] for chunk in chunks]
-        embeddings = embedding_model.encode(chunk_texts)
-        
-        # Add metadata
-        for chunk in chunks:
-            chunk['uploaded_by'] = current_user.email
-            chunk['uploaded_at'] = datetime.now(timezone.utc).isoformat()
-            if course_id:
-                chunk['course_id'] = course_id
-        
-        # Store in vector database
-        vector_store.add_chunks(chunks, embeddings.tolist())
-        
-        # Store document metadata in MongoDB
-        doc = Document(
-            filename=filename,
-            source_type=file_ext,
-            total_chunks=len(chunks),
-            uploaded_by=current_user.email,
+
+        # Persist file to disk so Celery worker can read it
+        file_content = await file.read()
+        job = IngestionJob(
+            user_id=current_user.email,
             course_id=course_id,
-            status='completed'
+            input_type='file',
+            filename=filename,
+            file_ext=file_ext,
         )
-        doc_dict = doc.model_dump()
-        doc_dict['uploaded_at'] = doc_dict['uploaded_at'].isoformat()
-        await database.documents.insert_one(doc_dict)
-        
-        processing_time = time.time() - start_time
-        
+        temp_path = UPLOAD_DIR / f"{job.id}_{filename}"
+        temp_path.write_bytes(file_content)
+
+        # Store temp path in job record
+        job_dict = job.model_dump()
+        job_dict['temp_file_path'] = str(temp_path)
+        await database.ingestion_jobs.insert_one(job_dict)
+
+        # Enqueue Celery task
+        process_ingestion_job.delay(job.id)
+
+        logger.info("Enqueued ingestion job %s for file %s (user=%s)", job.id, filename, current_user.email)
         return {
-            "message": f"Successfully processed {filename}",
-            "chunks_created": len(chunks),
-            "processing_time_ms": round(processing_time * 1000, 2)
+            "job_id": job.id,
+            "status": "queued",
+            "filename": filename,
+            "message": f"Ingestion of '{filename}' queued — track progress via GET /api/jobs/{job.id}",
         }
-        
+
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Upload error: {str(e)}")
+        logger.error(f"Upload enqueue error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
 
 @api_router.post("/ingest/web")
 async def ingest_url(
     url: str = Form(...),
+    course_id: Optional[str] = Form(None),
     database: AsyncIOMotorDatabase = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """
-    Crawl and ingest content from a URL.
+    Enqueue an async ingestion job for a URL.
+    Returns immediately with job_id and status='queued'.
     """
     try:
-        start_time = time.time()
-        
-        # Parse allowed domains
-        allowed_domains = os.environ.get('ALLOW_CRAWL_DOMAINS', '').split(',') if os.environ.get('ALLOW_CRAWL_DOMAINS') else None
-        
-        # Extract content
-        extracted_data = extract_text_from_url(url, allowed_domains)
-        
-        if not extracted_data:
-            raise HTTPException(status_code=400, detail="No content extracted from URL")
-        
-        # Create chunks
-        chunk_size = int(os.environ.get('CHUNK_SIZE', 800))
-        chunk_overlap = int(os.environ.get('CHUNK_OVERLAP', 100))
-        chunks = create_chunks_with_metadata(extracted_data, chunk_size, chunk_overlap)
-        
-        # Generate embeddings
-        chunk_texts = [chunk['text'] for chunk in chunks]
-        embeddings = embedding_model.encode(chunk_texts)
-        
-        # Add metadata
-        for chunk in chunks:
-            chunk['uploaded_by'] = current_user.email
-            chunk['uploaded_at'] = datetime.now(timezone.utc).isoformat()
-        
-        # Store in vector database
-        vector_store.add_chunks(chunks, embeddings.tolist())
-        
-        # Store document metadata
-        doc = Document(
-            filename=url,
-            source_type='web',
-            total_chunks=len(chunks),
-            uploaded_by=current_user.email,
-            status='completed'
+        job = IngestionJob(
+            user_id=current_user.email,
+            course_id=course_id,
+            input_type='url',
+            url=url,
         )
-        doc_dict = doc.model_dump()
-        doc_dict['uploaded_at'] = doc_dict['uploaded_at'].isoformat()
-        await database.documents.insert_one(doc_dict)
-        
-        processing_time = time.time() - start_time
-        
+        job_dict = job.model_dump()
+        await database.ingestion_jobs.insert_one(job_dict)
+
+        process_ingestion_job.delay(job.id)
+
+        logger.info("Enqueued ingestion job %s for URL %s (user=%s)", job.id, url, current_user.email)
         return {
-            "message": f"Successfully processed URL: {url}",
-            "chunks_created": len(chunks),
-            "processing_time_ms": round(processing_time * 1000, 2)
+            "job_id": job.id,
+            "status": "queued",
+            "url": url,
+            "message": f"Ingestion of URL queued — track progress via GET /api/jobs/{job.id}",
         }
-        
+
     except Exception as e:
-        logger.error(f"Web ingestion error: {str(e)}")
+        logger.error(f"Web ingest enqueue error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+# ─── Ingestion Job endpoints ──────────────────────────────────────────────────
+
+@api_router.get("/jobs/{job_id}")
+async def get_job(
+    job_id: str,
+    database: AsyncIOMotorDatabase = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Fetch the current status of a single ingestion job."""
+    job = await database.ingestion_jobs.find_one(
+        {"id": job_id, "user_id": current_user.email}, {"_id": 0}
+    )
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    job.pop("temp_file_path", None)  # never expose temp paths
+    return job
+
+
+@api_router.get("/jobs")
+async def list_jobs(
+    course_id: Optional[str] = None,
+    limit: int = 20,
+    database: AsyncIOMotorDatabase = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List ingestion jobs for the current user (newest first)."""
+    query: dict = {"user_id": current_user.email}
+    if course_id:
+        query["course_id"] = course_id
+    cursor = (
+        database.ingestion_jobs
+        .find(query, {"_id": 0, "temp_file_path": 0})
+        .sort("created_at", -1)
+        .limit(limit)
+    )
+    jobs = await cursor.to_list(length=limit)
+    return {"jobs": jobs}
+
 
 # Query endpoint
 @api_router.post("/ask", response_model=QueryResponse)
@@ -389,12 +386,12 @@ async def _save_messages(
 
 @api_router.post("/ask/stream")
 async def ask_question_stream(
+    background_tasks: BackgroundTasks,
     question: str = Form(...),
     k_results: Optional[int] = Form(None),
     course_id: Optional[str] = Form(None),
     conversation_id: Optional[str] = Form(None),
     database: AsyncIOMotorDatabase = Depends(get_db),
-    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
 ):
     """
