@@ -28,8 +28,10 @@ TOKEN=$(curl -s -X POST "$API_URL/api/auth/login" \
   python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
 ```
 
-## Sprint 3 Notes
+## Notes (P1b onwards)
 - JWT tokens are persisted in localStorage (`classrag_token` + `classrag_user`)
 - Conversations saved in MongoDB `conversations` + `messages` collections
 - Courses scoped per professor (`instructor_id` field)
-- Multi-tenant vector search filters ChromaDB by `course_id` when active
+- **P1b**: Each course has its own ChromaDB collection `c_{course_id}` — vectors are fully isolated
+- Queries WITHOUT a course_id return no results (fail-safe; no global scope)
+- Professors can only query their own courses (403 for cross-user access)

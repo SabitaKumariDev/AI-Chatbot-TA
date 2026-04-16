@@ -1,7 +1,7 @@
 # ClassroomRAG - Product Requirements Document
 
-**Version**: 4.0 (P1a Async Ingestion Pipeline Complete)
-**Last Updated**: February 2026
+**Version**: 5.0 (P1b Per-Course ChromaDB Isolation Complete)
+**Last Updated**: April 2026
 
 ---
 
@@ -22,7 +22,7 @@ Use OpenAI GPT integration (not local Ollama). Work in-place iteratively.
 
 - **Backend**: FastAPI (`/app/backend/server.py`)
 - **Database**: MongoDB (users, documents, courses, workspaces, conversations, messages, query_logs, ingestion_jobs)
-- **Vector DB**: ChromaDB with course_id metadata filters
+- **Vector DB**: ChromaDB — **one collection per course** (`c_{course_id}`), workspace context in collection metadata
 - **Task Queue**: Celery + Redis (broker=redis://localhost:6379/0)
 - **LLM**: OpenAI GPT-5.2 via Emergent LLM Key proxy (`emergentintegrations`)
 - **Auth**: JWT (24h tokens), persisted in `localStorage`
@@ -60,7 +60,7 @@ Use OpenAI GPT integration (not local Ollama). Work in-place iteratively.
 ### v0.5.0 — Sprint 3: Multi-Tenancy + Conversations
 - Courses (POST/GET /api/courses), Workspaces (POST/GET /api/workspaces)
 - Conversation persistence: GET/DELETE /api/conversations, messages saved per chat
-- Multi-tenant ChromaDB filtering by course_id
+- Multi-tenant ChromaDB filtering by course_id (OLD: single collection + metadata filters)
 - Professor seeding (seed.py), professor registration via PROFESSOR_CODE
 - Frontend: conversation sidebar, course selectors, course creation panel, professor-code register toggle
 
@@ -75,6 +75,19 @@ Use OpenAI GPT integration (not local Ollama). Work in-place iteratively.
 - Supervisor entries: redis (port 6379) + celery-worker (concurrency=1)
 - 11 pipeline tests (test_pipeline.py) — all passing
 
+### v0.7.0 — P1b: Per-Course ChromaDB Isolation (April 2026)
+- **True vector isolation**: each course gets its own ChromaDB collection `c_{course_id}`
+- **Workspace-aware**: workspace_id stored in collection metadata; courses lookup workspace on ingestion
+- **Fail-safe retrieval**: queries without course_id return [] (no global scope leakage)
+- **Course access control**: professors can only query/retrieve from their own courses (403 for cross-user)
+- **Per-document delete**: `delete_document_chunks(course_id, doc_id)` removes vectors from collection
+- **Fresh client per search**: VectorStore creates a new PersistentClient per search call (avoids multi-process stale state between Celery worker and backend server)
+- **Frontend bug fix 1**: `startPolling` stale closure — fixed via `tokenRef.current` pattern
+- **Frontend bug fix 2**: upload error toast — client-side extension validation + single-read response body
+- **Backend bug fix**: HTTPException (403) in access check was swallowed by generic except; fixed with `except HTTPException: raise` guard
+- 10 isolation tests (test_isolation.py): per-course isolation + cross-user RBAC — all passing
+- Total test suite: 41/41 tests pass (20 sprint3 + 11 pipeline + 10 isolation)
+
 ---
 
 ## API Endpoints
@@ -84,7 +97,7 @@ Use OpenAI GPT integration (not local Ollama). Work in-place iteratively.
 - `POST /api/auth/login` → `{access_token, user}`
 - `GET /api/auth/me`
 
-### Ingestion (now async)
+### Ingestion (async)
 - `POST /api/ingest/upload` (file + optional course_id) → `{job_id, status="queued"}`
 - `POST /api/ingest/web` (url + optional course_id) → `{job_id, status="queued"}`
 
@@ -93,7 +106,7 @@ Use OpenAI GPT integration (not local Ollama). Work in-place iteratively.
 - `GET /api/jobs?limit=20&course_id=...` — list user's jobs
 
 ### Query
-- `POST /api/ask` — blocking JSON response
+- `POST /api/ask` — blocking JSON response (requires course_id for results)
 - `POST /api/ask/stream` — SSE streaming with conversation persistence
 
 ### Multi-Tenant
@@ -119,7 +132,8 @@ REDIS_URL, CELERY_BROKER_URL, CELERY_RESULT_BACKEND
 
 ---
 
-## Completed Backlog (P0 + P1a)
+## Completed Backlog
+
 - [x] Real OpenAI GPT generation ✅
 - [x] SSE streaming chat ✅
 - [x] JWT enforcement ✅
@@ -130,9 +144,15 @@ REDIS_URL, CELERY_BROKER_URL, CELERY_RESULT_BACKEND
 - [x] Conversation sidebar + history UI ✅
 - [x] Async ingestion pipeline (Redis + Celery) ✅
 - [x] Job progress tracking (UI polling + MongoDB) ✅
+- [x] Per-course ChromaDB collection isolation (P1b) ✅
+- [x] Course-level access control (professors own their courses) ✅
+- [x] Fail-safe retrieval (no global scope queries) ✅
+- [x] Per-document vector deletion ✅
+- [x] Frontend stale closure fix (polling tokenRef) ✅
+- [x] Frontend error toast fix (single response body read) ✅
 
 ## P1 Remaining
-- [ ] Rate limiting per user/IP (P1b)
+- [ ] Rate limiting per user/IP
 
 ## P2 Backlog
 - [ ] Observability (Prometheus + Grafana, structured JSON logging)
@@ -144,6 +164,7 @@ REDIS_URL, CELERY_BROKER_URL, CELERY_RESULT_BACKEND
 - [ ] Split `server.py` into modular routes (auth, ingest, query, admin, courses, conversations, jobs)
 - [ ] Split `App.js` into components (AuthForm, ChatTab, UploadTab, AdminTab, ConversationSidebar, JobsList)
 - [ ] Migrate to Qdrant for concurrent-write-safe vector store (allows Celery concurrency > 1)
+- [ ] Migrate to chromadb.HttpClient + standalone ChromaDB server (removes fresh-client-per-search workaround)
 
 ---
 
@@ -158,24 +179,24 @@ REDIS_URL, CELERY_BROKER_URL, CELERY_RESULT_BACKEND
 - `/app/backend/database.py` — MongoDB motor connection (lazy init)
 - `/app/backend/seed.py` — Professor seed script
 - `/app/backend/rag/generator.py` — OpenAI GPT-5.2 via emergentintegrations
-- `/app/backend/rag/retriever.py` — HybridRetriever (vector + BM25, course_id filter)
-- `/app/backend/rag/vector_store.py` — ChromaDB with metadata filters
+- `/app/backend/rag/retriever.py` — HybridRetriever (vector + BM25, course_id filter, workspace_id)
+- `/app/backend/rag/vector_store.py` — MultiTenant ChromaDB (per-course collections, fresh client per search)
 - `/app/backend/tests/test_pipeline.py` — 11 pipeline tests
 - `/app/backend/tests/test_sprint3.py` — 20 Sprint 3 tests
-- `/app/docs/ASYNC_INGESTION.md` — Pipeline architecture and runbook
+- `/app/backend/tests/test_isolation.py` — 10 isolation/RBAC tests (NEW)
 
 ### Frontend
 - `/app/frontend/src/App.js` — React monolith (all UI)
 
 ### Infrastructure
 - `/etc/supervisor/conf.d/supervisord_celery.conf` — Redis + Celery supervisor entries
-- `/app/backend/pytest.ini` — asyncio_mode=auto
 
 ---
 
 ## Known Limitations
 1. **Single Celery worker** (`--concurrency=1`) — avoids ChromaDB concurrent write conflicts
-2. **Temp files in /tmp** — lost on pod restart; in-progress jobs may appear stuck after restart
-3. **No job cancellation** — once queued, jobs cannot be cancelled
-4. **No cross-tenant access control** — students see all courses (no enrollment system yet)
-5. **Synchronous ingestion removed** — old blocking /ingest/upload replaced with async (may affect existing integrations that expected synchronous response)
+2. **Fresh PersistentClient per search** — workaround for multi-process ChromaDB state; small latency cost (~5ms per query)
+3. **Temp files in /tmp** — lost on pod restart; in-progress jobs may appear stuck after restart
+4. **No job cancellation** — once queued, jobs cannot be cancelled
+5. **Students see all courses** — no enrollment system yet (professors own/restrict courses, students can query any)
+6. **General collection** — documents uploaded without course_id go to 'general' collection; NOT queryable via /ask (fail-safe)
