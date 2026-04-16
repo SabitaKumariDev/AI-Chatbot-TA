@@ -36,6 +36,10 @@ function App() {
   const pollIntervalsRef = useRef({});  // job_id → intervalId
 
   const messagesEndRef = useRef(null);
+  // tokenRef keeps the latest token accessible inside long-lived setInterval callbacks
+  // without stale closure issues (avoids "Bearer null" on polling requests).
+  const tokenRef = useRef(null);
+  useEffect(() => { tokenRef.current = token; }, [token]);
 
   // Restore session from localStorage on mount
   useEffect(() => {
@@ -147,13 +151,26 @@ function App() {
 
   // ─── Async ingestion helpers ──────────────────────────────────────────────
 
-  // Start polling a job every 2s until terminal state
+  // Start polling a job every 2s until terminal state.
+  // Uses tokenRef.current (not authFetch) to avoid stale closure over token state.
   const startPolling = (job_id) => {
     if (pollIntervalsRef.current[job_id]) return; // already polling
     const interval = setInterval(async () => {
+      const currentToken = tokenRef.current;
+      if (!currentToken) {
+        clearInterval(interval);
+        delete pollIntervalsRef.current[job_id];
+        return;
+      }
       try {
-        const resp = await authFetch(`${API_URL}/jobs/${job_id}`);
-        if (resp.status === 401) { clearInterval(interval); return; }
+        const resp = await fetch(`${API_URL}/jobs/${job_id}`, {
+          headers: { Authorization: `Bearer ${currentToken}` },
+        });
+        if (resp.status === 401) {
+          clearInterval(interval);
+          delete pollIntervalsRef.current[job_id];
+          return;
+        }
         const job = await resp.json();
         setUploadJobs(prev => prev.map(j => j.job_id === job_id ? { ...j, ...job } : j));
         if (['completed', 'failed'].includes(job.status)) {
@@ -208,6 +225,14 @@ function App() {
     if (!file) return;
     e.target.value = ''; // reset input
 
+    // Client-side file type validation (matches backend allowed types)
+    const ext = file.name.split('.').pop().toLowerCase();
+    const supported = ['pdf', 'docx', 'pptx', 'txt'];
+    if (!supported.includes(ext)) {
+      toast.error(`Unsupported file type: ${ext}`);
+      return;
+    }
+
     const formData = new FormData();
     formData.append('file', file);
     if (selectedCourseId) formData.append('course_id', selectedCourseId);
@@ -215,8 +240,11 @@ function App() {
     setLoading(true);
     try {
       const response = await authFetch(`${API_URL}/ingest/upload`, { method: 'POST', body: formData });
-      const result = await response.json().catch(() => ({ detail: 'Upload failed' }));
-      if (response.ok) {
+      // Read body ONCE upfront to avoid "body already used" / "clone" errors from proxy middleware
+      let bodyText = null;
+      try { bodyText = await response.text(); } catch { /* body unreadable */ }
+      if (response.ok && bodyText) {
+        const result = JSON.parse(bodyText);
         const jobEntry = {
           job_id: result.job_id,
           filename: result.filename,
@@ -229,7 +257,11 @@ function App() {
         startPolling(result.job_id);
         toast.success(`"${result.filename}" queued for processing`);
       } else {
-        toast.error(result.detail || 'Upload failed');
+        let errorDetail = 'Upload failed';
+        if (bodyText) {
+          try { errorDetail = JSON.parse(bodyText).detail || errorDetail; } catch { /* ignore */ }
+        }
+        toast.error(errorDetail);
       }
     } catch (error) {
       if (error.message !== 'Session expired') toast.error('Error: ' + error.message);

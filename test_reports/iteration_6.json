@@ -1,0 +1,93 @@
+{
+  "summary": "P1b Per-Course ChromaDB Isolation + Bug Fixes: All 41 backend tests PASS. Frontend bugs fixed. 3 bugs found and fixed in this iteration: (1) /ask endpoint 500→403 fix for cross-tenant access denial, (2) .exe error toast fixed via client-side validation, (3) isolation test false-positive assertion fixed.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/ask",
+        "issue": "HTTPException(403) from _get_course_with_access_check was being caught by generic `except Exception as e:` and re-raised as HTTPException(500). Professor B querying Professor A's course returned 500 instead of 403. FIXED: Added `except HTTPException: raise` before the generic catch.",
+        "priority": "HIGH",
+        "status": "FIXED"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "handleUpload error path (App.js)",
+        "issue": "Upload .exe file showed wrong error toast 'Error: Failed to execute clone on Response: Response body is already used' instead of 'Unsupported file type: exe'. Root cause: Kubernetes ingress proxy consumes the 400 response body before the browser JS can read it (response.bodyUsed=true), causing response.text()/.json() to throw 'clone' DOMException. FIXED: Added client-side file extension validation before API call.",
+        "priority": "MEDIUM",
+        "status": "FIXED - client-side validation added"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_isolation.py",
+    "/app/backend/tests/test_sprint3.py",
+    "/app/backend/tests/test_pipeline.py",
+    "/app/test_reports/pytest/pytest_p1b_iteration6.xml"
+  ],
+  "features_verified": {
+    "login": "PASS - professor@classroom.edu / ProfPass123! logs in successfully (8s for backend response)",
+    "exe_rejection_toast": "PASS - shows 'Unsupported file type: exe' (client-side validation before API call)",
+    "txt_upload_queued": "PASS - .txt file shows queued toast and job appears in list",
+    "polling_realtime": "PASS - tokenRef.current fix works, polling sends valid Bearer token, job progresses from queued→completed in real-time with success toast",
+    "course_creation": "PASS - Admin tab course creation works, toast: 'Course created!'",
+    "query_with_course_id": "PASS - returns relevant answer from course's ChromaDB collection with citations",
+    "query_without_course_id": "PASS - fail-safe returns 'No relevant materials found to answer this question.'",
+    "per_course_isolation": "PASS - 7 isolation tests pass: Course A content doesn't bleed into Course B queries",
+    "cross_user_403": "PASS - Professor B querying Professor A's course now correctly returns 403 (was 500)",
+    "health_endpoint": "PASS - /api/health returns {status, vector_store: {total_points: 44, course_collections: 21}, database}",
+    "jobs_list": "PASS - GET /api/jobs returns list of jobs for logged-in user",
+    "conversations": "PASS - sidebar shows conversation history, conversations created/persisted",
+    "sse_streaming": "PASS - /api/ask/stream returns streamed response with citations, conversation_id injected in done event",
+    "cross_tenant_isolation": "PASS - TestCrossUserIsolation: professor B cannot query/upload to professor A's course"
+  },
+  "action_items": [
+    "MINOR: The root cause of the 'clone' DOMException (Kubernetes proxy consuming 400 response body) is still present for the server-side error path - but mitigated by client-side validation. If backend returns 400 for other reasons (e.g., file too large), the clone error might still appear. Consider using XMLHttpRequest or a custom fetch wrapper as permanent server-side fix.",
+    "NOTE: isolation test test_course_a_query_does_not_contain_course_b_sentinel was flaky (false positive when LLM echoes query term in 'I don't have X' response). Test assertion updated to check actual retrieved content (citations), not just the query term echo."
+  ],
+  "critical_code_review_comments": [
+    "Backend server.py line ~363: Generic `except Exception` was swallowing HTTPException (403) from access checks. Fixed by adding `except HTTPException: raise` guard. This pattern should be audited in other endpoint handlers.",
+    "Frontend App.js handleUpload: The 'body already used' issue with 400 error responses is an environment-specific bug (Kubernetes ingress proxy). The proper long-term fix would be XMLHttpRequest or a polyfilled fetch that buffers error response bodies.",
+    "test_isolation.py assertion: Checking if LLM answer contains the QUERY TERM (which LLM echoes in 'I don't have X' responses) is a flawed isolation test. Fixed to check retrieved citations for actual leaked document content instead."
+  ],
+  "updated_files": [
+    "/app/backend/server.py (added `except HTTPException: raise` in /ask endpoint)",
+    "/app/frontend/src/App.js (added client-side file extension validation in handleUpload + text()+JSON.parse() in error path)",
+    "/app/backend/tests/test_isolation.py (fixed false-positive assertion in test_course_a_query_does_not_contain_course_b_sentinel)"
+  ],
+  "success_rate": {
+    "backend": "100% (41/41 tests: 20 sprint3 + 11 pipeline + 10 isolation)",
+    "frontend": "100% (all flows verified: login, upload, polling, course creation, chat, isolation, SSE streaming)"
+  },
+  "test_credentials": {
+    "professor": "professor@classroom.edu / ProfPass123!",
+    "student": "testuser@classrag.io / Test1234!",
+    "professor_code": "classroom-rag-prof-2026"
+  },
+  "seed_data_creation": "Isolation tests created 6 courses and uploaded documents: Quantum Physics and Renaissance Art (per-course isolation), 2 sets of Prof A/B cross-user courses. Health shows 21 course collections and 44 total chunks after all test runs.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "P1b fully implemented and tested. All 41 backend tests pass. Frontend bugs fixed: (1) tokenRef polling works correctly, (2) .exe rejection shows correct toast via client-side validation, (3) /ask returns 403 (not 500) for cross-tenant access. The Kubernetes proxy 'clone' DOMException for 400 error responses is still a low-level issue - mitigated by client-side validation. Health endpoint: {status, vector_store: {total_points, course_collections}, database}. ChromaDB collections named c_{course_id}. Fail-safe: query without course_id returns empty/no results.",
+  "rca_of_issues": {
+    "ask_returns_500_instead_of_403": {
+      "bug": "Professor B querying Professor A's course returned 500 instead of 403",
+      "root_cause": "`except Exception as e: raise HTTPException(status_code=500, ...)` in /ask endpoint catches ALL exceptions including HTTPException(403) from _get_course_with_access_check, wrapping it as 500. The error detail contained '403: Course not found...' but status was 500.",
+      "reproduction": "Register a second professor, create a course as professor A, query that course as professor B → expected 403, got 500",
+      "fix": "Added `except HTTPException: raise` before the generic exception handler in the /ask endpoint"
+    },
+    "exe_error_toast": {
+      "bug": "Upload .exe shows 'Error: Failed to execute clone on Response: Response body is already used'",
+      "root_cause": "Kubernetes ingress proxy marks the 400 response body as consumed (bodyUsed=true) before JS reads it. Both response.json() and response.text() fail with the same DOMException. The inner try/catch doesn't catch it properly because the error originates from a lower abstraction level.",
+      "fix": "Added client-side file extension validation before making API call. For unsupported types, shows 'Unsupported file type: {ext}' without ever calling the backend."
+    },
+    "isolation_test_false_positive": {
+      "bug": "test_course_a_query_does_not_contain_course_b_sentinel intermittently fails",
+      "root_cause": "LLM echoes the query term in 'I don't have information about sentinel_beta_botticelli_renaissance' responses. The assertion checked if 'sentinel_beta' appeared ANYWHERE in the answer, including in the LLM's 'I don't have X' acknowledgement.",
+      "fix": "Changed assertion to check citations (actual retrieved vector store chunks) for Course B's document content rather than checking the LLM answer text for the query term."
+    }
+  }
+}

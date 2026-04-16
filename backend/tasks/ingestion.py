@@ -154,12 +154,19 @@ def process_ingestion_job(self, job_id: str):
         # ── 4. Index ─────────────────────────────────────────────────────────
         _update_job(db, job_id, {'current_step': 'indexing', 'progress': 85})
 
-        rag['vector_store'].add_chunks(chunks, embeddings.tolist())
+        import uuid
+        doc_id = str(uuid.uuid4())  # generate before indexing so it's stored in chunk metadata
+
+        rag['vector_store'].add_chunks(
+            chunks,
+            embeddings.tolist(),
+            course_id=job.get('course_id'),
+            workspace_id=job.get('workspace_id'),
+            document_id=doc_id,
+        )
 
         # ── 5. Persist document metadata ─────────────────────────────────────
-        import uuid
         source_type = job.get('file_ext') or ('web' if job['input_type'] == 'url' else 'file')
-        doc_id = str(uuid.uuid4())
         doc = {
             'id': doc_id,
             'filename': job.get('filename') or job.get('url', ''),

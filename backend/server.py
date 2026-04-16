@@ -126,6 +126,31 @@ async def get_me(current_user: User = Depends(get_current_user)):
     """Return the authenticated user's profile."""
     return current_user
 
+# ─── Course access helper ─────────────────────────────────────────────────────
+
+async def _get_course_with_access_check(
+    database,
+    course_id: str,
+    user,
+) -> dict:
+    """
+    Fetch the course document and verify the user may access it.
+    - Professors: only courses where instructor_id == user.email
+    - Students: any course (enrollment system TBD)
+    Raises 403 if the course doesn't exist or access is denied.
+    """
+    query: dict = {"id": course_id}
+    if user.role == "professor":
+        query["instructor_id"] = user.email
+    course = await database.courses.find_one(query, {"_id": 0})
+    if not course:
+        raise HTTPException(
+            status_code=403,
+            detail="Course not found or you do not have access to this course",
+        )
+    return course
+
+
 # Ingestion endpoints
 @api_router.post("/ingest/upload")
 async def upload_document(
@@ -145,10 +170,18 @@ async def upload_document(
         if file_ext not in ('pdf', 'docx', 'pptx', 'txt'):
             raise HTTPException(status_code=400, detail=f"Unsupported file type: {file_ext}")
 
+        # Resolve workspace_id for the course (needed for collection naming)
+        workspace_id = None
+        if course_id:
+            course_doc = await database.courses.find_one({"id": course_id}, {"_id": 0, "workspace_id": 1})
+            if course_doc:
+                workspace_id = course_doc.get("workspace_id")
+
         # Persist file to disk so Celery worker can read it
         file_content = await file.read()
         job = IngestionJob(
             user_id=current_user.email,
+            workspace_id=workspace_id,
             course_id=course_id,
             input_type='file',
             filename=filename,
@@ -192,8 +225,16 @@ async def ingest_url(
     Returns immediately with job_id and status='queued'.
     """
     try:
+        # Resolve workspace_id for the course
+        workspace_id = None
+        if course_id:
+            course_doc = await database.courses.find_one({"id": course_id}, {"_id": 0, "workspace_id": 1})
+            if course_doc:
+                workspace_id = course_doc.get("workspace_id")
+
         job = IngestionJob(
             user_id=current_user.email,
+            workspace_id=workspace_id,
             course_id=course_id,
             input_type='url',
             url=url,
@@ -269,10 +310,16 @@ async def ask_question(
     """
     try:
         start_time = time.time()
-        
+
+        # Verify course access and resolve workspace_id
+        workspace_id = None
+        if course_id:
+            course_doc = await _get_course_with_access_check(database, course_id, current_user)
+            workspace_id = course_doc.get("workspace_id")
+
         # Retrieve relevant chunks
         k = k_results or int(os.environ.get('K_RESULTS', 8))
-        retrieved_chunks = retriever.retrieve(question, k=k, course_id=course_id)
+        retrieved_chunks = retriever.retrieve(question, k=k, course_id=course_id, workspace_id=workspace_id)
         
         # Generate answer  (async – real OpenAI call or mock)
         answer, citations, tokens_used = await generator.generate_answer(question, retrieved_chunks)
@@ -313,6 +360,8 @@ async def ask_question(
         
         return response
         
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Query error: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -405,7 +454,14 @@ async def ask_question_stream(
     """
     start_time = time.time()
     k = k_results or int(os.environ.get('K_RESULTS', 8))
-    retrieved_chunks = retriever.retrieve(question, k=k, course_id=course_id)
+
+    # Verify course access and resolve workspace_id
+    workspace_id = None
+    if course_id:
+        course_doc = await _get_course_with_access_check(database, course_id, current_user)
+        workspace_id = course_doc.get("workspace_id")
+
+    retrieved_chunks = retriever.retrieve(question, k=k, course_id=course_id, workspace_id=workspace_id)
 
     # Create/get conversation BEFORE streaming so we can include its ID in done event.
     conv_id = await _get_or_create_conversation(
@@ -702,9 +758,9 @@ async def delete_document(
         if result.deleted_count == 0:
             raise HTTPException(status_code=404, detail="Document not found")
         
-        # Note: ChromaDB doesn't support easy deletion by metadata filter
-        # For now, we'll keep chunks in vector store but remove metadata entry
-        # In production, you'd want to track chunk IDs for deletion
+        # Delete chunks from the course's ChromaDB collection (if document has a course and document_id)
+        if document.get("course_id"):
+            vector_store.delete_document_chunks(document["course_id"], document_id)
         
         logger.info("Document %s deleted by %s", document_id, current_user.email)
         return {
