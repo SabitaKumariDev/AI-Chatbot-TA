@@ -608,7 +608,6 @@ async def delete_conversation(
 
 # Admin endpoints
 @api_router.post("/admin/reset")
-@api_router.post("/admin/reset")
 async def reset_database(
     database: AsyncIOMotorDatabase = Depends(get_db),
     current_user: User = Depends(require_professor),

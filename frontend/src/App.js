@@ -54,7 +54,7 @@ function App() {
       loadConversations();
       loadCourses();
     }
-  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user]); // eslint-disable-line
 
   // Auto-scroll chat to bottom when new content arrives
   useEffect(() => {
@@ -185,6 +185,8 @@ function App() {
     try {
       const formData = new URLSearchParams();
       formData.append('question', currentQuestion);
+      if (selectedCourseId) formData.append('course_id', selectedCourseId);
+      if (currentConvId) formData.append('conversation_id', currentConvId);
 
       const response = await authFetch(`${API_URL}/ask/stream`, {
         method: 'POST',
@@ -233,6 +235,10 @@ function App() {
               streaming: false,
               citations: event.citations ?? [],
             }));
+            if (event.conversation_id) {
+              setCurrentConvId(event.conversation_id);
+              setTimeout(() => loadConversations(), 600);
+            }
           }
         }
       }
@@ -327,6 +333,81 @@ function App() {
     }
   };
 
+  // ─── Sprint 3: Missing functions ───────────────────────────────────────────
+
+  const loadConversations = async () => {
+    try {
+      const response = await authFetch(`${API_URL}/conversations`);
+      const result = await response.json();
+      setConversations(result.conversations || []);
+    } catch (error) {
+      if (error.message !== 'Session expired') console.error('Error loading conversations:', error);
+    }
+  };
+
+  const loadCourses = async () => {
+    try {
+      const response = await authFetch(`${API_URL}/courses`);
+      const result = await response.json();
+      setCourses(result.courses || []);
+    } catch (error) {
+      if (error.message !== 'Session expired') console.error('Error loading courses:', error);
+    }
+  };
+
+  const handleCreateCourse = async (e) => {
+    e.preventDefault();
+    const { name, code, description } = newCourseForm;
+    if (!name.trim() || !code.trim()) {
+      toast.error('Course name and code are required');
+      return;
+    }
+    const formData = new URLSearchParams();
+    formData.append('name', name.trim());
+    formData.append('code', code.trim());
+    formData.append('description', description.trim());
+    try {
+      const response = await authFetch(`${API_URL}/courses`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: formData.toString(),
+      });
+      const result = await response.json();
+      if (response.ok) {
+        toast.success(`Course "${result.name}" (${result.code}) created!`);
+        setNewCourseForm({ name: '', code: '', description: '' });
+        loadCourses();
+      } else {
+        toast.error(result.detail || 'Failed to create course');
+      }
+    } catch (error) {
+      if (error.message !== 'Session expired') toast.error('Error: ' + error.message);
+    }
+  };
+
+  const selectConversation = async (conv) => {
+    setCurrentConvId(conv.id);
+    if (conv.course_id) setSelectedCourseId(conv.course_id);
+    try {
+      const response = await authFetch(`${API_URL}/conversations/${conv.id}/messages`);
+      const result = await response.json();
+      const loaded = (result.messages || []).map(m => ({
+        role: m.role,
+        content: m.content,
+        citations: m.citations || [],
+        streaming: false,
+      }));
+      setMessages(loaded);
+    } catch (error) {
+      if (error.message !== 'Session expired') toast.error('Error loading conversation');
+    }
+  };
+
+  const startNewConversation = () => {
+    setCurrentConvId(null);
+    setMessages([]);
+  };
+
   if (!user) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-purple-50 flex items-center justify-center p-4">
@@ -377,13 +458,30 @@ function App() {
                     <Label htmlFor="reg-name">Full Name</Label>
                     <Input id="reg-name" name="fullName" placeholder="John Doe" required />
                   </div>
-                  <div>
-                    <Label htmlFor="reg-role">Role</Label>
-                    <select id="reg-role" name="role" className="w-full p-2 border rounded" required>
-                      <option value="student">Student</option>
-                      <option value="professor">Professor</option>
-                    </select>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="prof-toggle"
+                      checked={isProfessorReg}
+                      onChange={e => setIsProfessorReg(e.target.checked)}
+                      className="h-4 w-4 cursor-pointer"
+                      data-testid="professor-toggle"
+                    />
+                    <Label htmlFor="prof-toggle" className="cursor-pointer">Registering as Professor?</Label>
                   </div>
+                  {isProfessorReg && (
+                    <div>
+                      <Label htmlFor="reg-prof-code">Professor Code</Label>
+                      <Input
+                        id="reg-prof-code"
+                        name="professorCode"
+                        type="password"
+                        placeholder="Enter professor registration code"
+                        required={isProfessorReg}
+                        data-testid="professor-code-input"
+                      />
+                    </div>
+                  )}
                   <Button type="submit" className="w-full" disabled={loading} data-testid="register-button">
                     {loading ? 'Registering...' : 'Register'}
                   </Button>
@@ -437,67 +535,142 @@ function App() {
             <TabsTrigger value="upload"><Upload className="w-4 h-4 mr-2" />Upload</TabsTrigger>
             <TabsTrigger value="docs" onClick={loadDocuments}><BookOpen className="w-4 h-4 mr-2" />Documents</TabsTrigger>
             {user.role === 'professor' && (
-              <TabsTrigger value="admin" onClick={loadStats}><BarChart3 className="w-4 h-4 mr-2" />Admin</TabsTrigger>
+              <TabsTrigger value="admin" onClick={() => { loadStats(); loadCourses(); }}><BarChart3 className="w-4 h-4 mr-2" />Admin</TabsTrigger>
             )}
           </TabsList>
 
           {/* Chat Tab */}
           <TabsContent value="chat" data-testid="chat-tab">
-            <Card>
-              <CardHeader>
-                <CardTitle>Ask Questions</CardTitle>
-                <CardDescription>Get answers grounded in course materials with citations</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <div className="h-96 overflow-y-auto border rounded-lg p-4 bg-gray-50 space-y-4" data-testid="chat-messages">
-                    {messages.length === 0 && (
-                      <p className="text-gray-400 text-center">No messages yet. Ask a question!</p>
-                    )}
-                    {messages.map((msg, idx) => (
-                      <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                        <div className={`max-w-3/4 p-3 rounded-lg ${
-                          msg.role === 'user' 
-                            ? 'bg-blue-600 text-white' 
-                            : 'bg-white border shadow-sm'
-                        }`}>
-                          <p className="whitespace-pre-wrap" data-testid={msg.role === 'assistant' ? 'answer-text' : 'question-text'}>
-                            {msg.content}
-                            {msg.streaming && (
-                              <span className="inline-block w-0.5 h-4 bg-gray-600 ml-0.5 animate-pulse align-middle" />
-                            )}
-                          </p>
-                          {!msg.streaming && msg.citations && msg.citations.length > 0 && (
-                            <div className="mt-2 pt-2 border-t border-gray-100">
-                              <p className="text-xs font-semibold text-gray-500 mb-1">Sources</p>
-                              {msg.citations.map((cit, cidx) => (
-                                <p key={cidx} className="text-xs text-gray-500 truncate max-w-xs" title={formatCitation(cit)}>
-                                  {cidx + 1}. {formatCitation(cit)}
-                                </p>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
+            <div className="flex gap-4">
+              {/* Conversation Sidebar */}
+              <div className="w-56 flex-shrink-0 space-y-2">
+                <Button
+                  onClick={startNewConversation}
+                  className="w-full"
+                  variant="outline"
+                  size="sm"
+                  data-testid="new-chat-btn"
+                >
+                  <Plus className="w-4 h-4 mr-1" /> New Chat
+                </Button>
+                {courses.length > 0 && (
+                  <select
+                    className="w-full text-sm p-2 border rounded bg-white"
+                    value={selectedCourseId}
+                    onChange={e => setSelectedCourseId(e.target.value)}
+                    data-testid="sidebar-course-select"
+                  >
+                    <option value="">All Courses</option>
+                    {courses.map(c => (
+                      <option key={c.id} value={c.id}>{c.code}: {c.name}</option>
                     ))}
-                    <div ref={messagesEndRef} />
+                  </select>
+                )}
+                <Card className="overflow-hidden">
+                  <CardHeader className="py-2 px-3">
+                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">History</p>
+                  </CardHeader>
+                  <CardContent className="p-2 max-h-80 overflow-y-auto">
+                    {conversations.length === 0 ? (
+                      <p className="text-xs text-gray-400 text-center py-3">No conversations yet</p>
+                    ) : (
+                      <div className="space-y-1">
+                        {conversations.map(conv => (
+                          <button
+                            key={conv.id}
+                            onClick={() => selectConversation(conv)}
+                            className={`w-full text-left p-2 rounded-md text-sm hover:bg-gray-100 transition-colors ${
+                              currentConvId === conv.id ? 'bg-blue-50 border border-blue-200' : ''
+                            }`}
+                            data-testid={`conversation-item-${conv.id}`}
+                          >
+                            <p className="truncate font-medium text-gray-700">{conv.title}</p>
+                            <p className="text-xs text-gray-400">{conv.message_count} msgs</p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* Main Chat */}
+              <Card className="flex-1">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <MessageSquare className="w-5 h-5" />
+                    {currentConvId
+                      ? (conversations.find(c => c.id === currentConvId)?.title || 'Chat')
+                      : 'New Conversation'}
+                  </CardTitle>
+                  <CardDescription>Get answers grounded in course materials with citations</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-4">
+                    {courses.length > 0 && !currentConvId && (
+                      <div>
+                        <Label>Course Context</Label>
+                        <select
+                          className="w-full p-2 border rounded text-sm bg-white"
+                          value={selectedCourseId}
+                          onChange={e => setSelectedCourseId(e.target.value)}
+                          data-testid="chat-course-select"
+                        >
+                          <option value="">General (No Specific Course)</option>
+                          {courses.map(c => (
+                            <option key={c.id} value={c.id}>{c.code}: {c.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div className="h-96 overflow-y-auto border rounded-lg p-4 bg-gray-50 space-y-4" data-testid="chat-messages">
+                      {messages.length === 0 && (
+                        <p className="text-gray-400 text-center mt-8">No messages yet. Ask a question!</p>
+                      )}
+                      {messages.map((msg, idx) => (
+                        <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                          <div className={`max-w-3/4 p-3 rounded-lg ${
+                            msg.role === 'user'
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-white border shadow-sm'
+                          }`}>
+                            <p className="whitespace-pre-wrap" data-testid={msg.role === 'assistant' ? 'answer-text' : 'question-text'}>
+                              {msg.content}
+                              {msg.streaming && (
+                                <span className="inline-block w-0.5 h-4 bg-gray-600 ml-0.5 animate-pulse align-middle" />
+                              )}
+                            </p>
+                            {!msg.streaming && msg.citations && msg.citations.length > 0 && (
+                              <div className="mt-2 pt-2 border-t border-gray-100">
+                                <p className="text-xs font-semibold text-gray-500 mb-1">Sources</p>
+                                {msg.citations.map((cit, cidx) => (
+                                  <p key={cidx} className="text-xs text-gray-500 truncate max-w-xs" title={formatCitation(cit)}>
+                                    {cidx + 1}. {formatCitation(cit)}
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                      <div ref={messagesEndRef} />
+                    </div>
+                    <form onSubmit={handleAsk} className="flex gap-2">
+                      <Input
+                        value={question}
+                        onChange={(e) => setQuestion(e.target.value)}
+                        placeholder="Ask a question about the course materials..."
+                        disabled={isStreaming}
+                        data-testid="question-input"
+                      />
+                      <Button type="submit" disabled={isStreaming || !question.trim()} data-testid="ask-button">
+                        <Send className="w-4 h-4" />
+                      </Button>
+                    </form>
                   </div>
-                  
-                  <form onSubmit={handleAsk} className="flex gap-2">
-                    <Input
-                      value={question}
-                      onChange={(e) => setQuestion(e.target.value)}
-                      placeholder="Ask a question about the course materials..."
-                      disabled={isStreaming}
-                      data-testid="question-input"
-                    />
-                    <Button type="submit" disabled={isStreaming || !question.trim()} data-testid="ask-button">
-                      <Send className="w-4 h-4" />
-                    </Button>
-                  </form>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            </div>
           </TabsContent>
 
           {/* Upload Tab */}
@@ -508,6 +681,24 @@ function App() {
                 <CardDescription>Upload PDF, DOCX, PPTX, or TXT files</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
+                {courses.length > 0 && (
+                  <div>
+                    <Label htmlFor="upload-course-select">Course (optional)</Label>
+                    <select
+                      id="upload-course-select"
+                      className="w-full p-2 border rounded bg-white"
+                      value={selectedCourseId}
+                      onChange={e => setSelectedCourseId(e.target.value)}
+                      data-testid="upload-course-select"
+                    >
+                      <option value="">General Knowledge Base</option>
+                      {courses.map(c => (
+                        <option key={c.id} value={c.id}>{c.code}: {c.name}</option>
+                      ))}
+                    </select>
+                    <p className="text-xs text-gray-400 mt-1">Documents tagged to a course are retrieved only when that course is active in Chat.</p>
+                  </div>
+                )}
                 <div>
                   <Label htmlFor="file-upload">Select File</Label>
                   <Input
@@ -602,6 +793,61 @@ function App() {
                       <Trash2 className="w-4 h-4 mr-2" />
                       Reset Knowledge Base
                     </Button>
+                  </CardContent>
+                </Card>
+
+                <Card className="md:col-span-2">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <BookOpenCheck className="w-5 h-5" />
+                      Courses
+                    </CardTitle>
+                    <CardDescription>Create and manage courses for multi-tenant retrieval</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <form onSubmit={handleCreateCourse} className="space-y-2">
+                      <div className="flex gap-2">
+                        <Input
+                          placeholder="Course Name"
+                          value={newCourseForm.name}
+                          onChange={e => setNewCourseForm(p => ({ ...p, name: e.target.value }))}
+                          required
+                          data-testid="course-name-input"
+                        />
+                        <Input
+                          placeholder="Code (e.g. CS101)"
+                          className="w-40"
+                          value={newCourseForm.code}
+                          onChange={e => setNewCourseForm(p => ({ ...p, code: e.target.value }))}
+                          required
+                          data-testid="course-code-input"
+                        />
+                      </div>
+                      <Textarea
+                        placeholder="Description (optional)"
+                        value={newCourseForm.description}
+                        onChange={e => setNewCourseForm(p => ({ ...p, description: e.target.value }))}
+                        rows={2}
+                      />
+                      <Button type="submit" className="w-full" data-testid="create-course-btn">
+                        <Plus className="w-4 h-4 mr-1" /> Create Course
+                      </Button>
+                    </form>
+                    {courses.length === 0 ? (
+                      <p className="text-sm text-gray-400">No courses yet. Create your first course above.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {courses.map((c, i) => (
+                          <div key={c.id} className="flex items-center justify-between p-2 border rounded-md text-sm" data-testid={`course-item-${i}`}>
+                            <div>
+                              <span className="font-medium text-gray-800">{c.name}</span>
+                              <span className="ml-2 px-1.5 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">{c.code}</span>
+                              {c.description && <p className="text-xs text-gray-400 mt-0.5">{c.description}</p>}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               </div>
