@@ -19,7 +19,7 @@ import logging
 import os
 import time
 import uuid
-from typing import Dict, List, Optional, Tuple
+from typing import AsyncGenerator, Dict, List, Optional, Tuple
 
 from models import Citation
 from rag.base_generator import BaseGenerator
@@ -199,6 +199,123 @@ class OpenAIGenerator(BaseGenerator):
             return FALLBACK_ANSWER, citations, 0
 
 
+    # ------------------------------------------------------------------
+    # Streaming generation
+    # ------------------------------------------------------------------
+
+    async def stream_answer(
+        self,
+        question: str,
+        context_chunks: List[Dict],
+    ) -> AsyncGenerator[Dict, None]:
+        """
+        Stream the answer token-by-token using litellm.acompletion(stream=True).
+
+        Mirrors the exact proxy config used by emergentintegrations so that
+        the Emergent universal key (sk-emergent-*) is routed correctly.
+        """
+        if not context_chunks:
+            yield {"delta": "No relevant materials found to answer this question."}
+            yield {"done": True, "citations": [], "sources_used": 0, "tokens_used": 0}
+            return
+
+        if not _EMERGENT_AVAILABLE:
+            answer, citations, tokens = await self.generate_answer(question, context_chunks)
+            yield {"delta": answer}
+            yield {
+                "done": True,
+                "citations": [c.model_dump() for c in citations],
+                "sources_used": len(citations),
+                "tokens_used": tokens,
+            }
+            return
+
+        import litellm
+        from emergentintegrations.llm.utils import get_integration_proxy_url, get_app_identifier
+
+        context_block = self._build_context_block(context_chunks)
+        prompt = self._build_prompt(question, context_block)
+        citations = self._extract_citations(context_chunks)
+
+        messages = [
+            {"role": "system", "content": self._SYSTEM_PROMPT},
+            {"role": "user", "content": [{"type": "text", "text": prompt}]},
+        ]
+
+        is_emergent = self.api_key.startswith("sk-emergent-")
+        params: Dict = {
+            "messages": messages,
+            "api_key": self.api_key,
+            "stream": True,
+        }
+
+        if is_emergent:
+            params["model"] = self.model
+            params["api_base"] = get_integration_proxy_url() + "/llm"
+            params["custom_llm_provider"] = "openai"
+            app_id = get_app_identifier()
+            if app_id:
+                params["extra_headers"] = {"X-App-ID": app_id}
+        else:
+            params["model"] = f"openai/{self.model}"
+
+        session_id = str(uuid.uuid4())
+        start = time.monotonic()
+        tokens_used = 0
+
+        try:
+            stream = await asyncio.wait_for(
+                litellm.acompletion(**params),
+                timeout=self.timeout_seconds,
+            )
+
+            async for chunk in stream:
+                delta = chunk.choices[0].delta.content or ""
+                if delta:
+                    tokens_used += max(1, len(delta) // 4)
+                    yield {"delta": delta}
+
+            latency_ms = (time.monotonic() - start) * 1000
+            logger.info(
+                "llm_stream success | model=%s latency_ms=%.1f tokens_est=%d session=%s",
+                self.model, latency_ms, tokens_used, session_id,
+            )
+            yield {
+                "done": True,
+                "citations": [c.model_dump() for c in citations],
+                "sources_used": len(citations),
+                "tokens_used": tokens_used,
+            }
+
+        except asyncio.TimeoutError:
+            latency_ms = (time.monotonic() - start) * 1000
+            logger.error(
+                "llm_stream timeout | model=%s elapsed_ms=%.1f session=%s",
+                self.model, latency_ms, session_id,
+            )
+            yield {"delta": FALLBACK_ANSWER}
+            yield {
+                "done": True,
+                "citations": [c.model_dump() for c in citations],
+                "sources_used": len(citations),
+                "tokens_used": 0,
+            }
+
+        except Exception as exc:
+            latency_ms = (time.monotonic() - start) * 1000
+            logger.error(
+                "llm_stream error | model=%s latency_ms=%.1f reason=%s session=%s",
+                self.model, latency_ms, str(exc), session_id,
+            )
+            yield {"delta": FALLBACK_ANSWER}
+            yield {
+                "done": True,
+                "citations": [c.model_dump() for c in citations],
+                "sources_used": len(citations),
+                "tokens_used": 0,
+            }
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Mock Generator  (keep for offline dev / unit tests)
 # ─────────────────────────────────────────────────────────────────────────────
@@ -271,6 +388,25 @@ class MockLLMGenerator(BaseGenerator):
         if unique_sources:
             answer += f"\n\nSources: {', '.join(unique_sources[:2])}"
         return answer
+
+    async def stream_answer(
+        self,
+        question: str,
+        context_chunks: List[Dict],
+    ) -> AsyncGenerator[Dict, None]:
+        """Simulate streaming by yielding the mock answer word-by-word."""
+        answer, citations, _ = await self.generate_answer(question, context_chunks)
+        words = answer.split(" ")
+        for i, word in enumerate(words):
+            text = word if i == len(words) - 1 else word + " "
+            yield {"delta": text}
+            await asyncio.sleep(0.025)   # 25 ms per word — feels natural
+        yield {
+            "done": True,
+            "citations": [c.model_dump() for c in citations],
+            "sources_used": len(citations),
+            "tokens_used": 0,
+        }
 
 
 # ─────────────────────────────────────────────────────────────────────────────

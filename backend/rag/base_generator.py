@@ -2,11 +2,11 @@
 Abstract base interface for all LLM generator providers.
 
 Any new provider (Anthropic, Gemini, local Ollama, etc.) must subclass
-BaseGenerator and implement `generate_answer`.
+BaseGenerator and implement both `generate_answer` and `stream_answer`.
 """
 
 from abc import ABC, abstractmethod
-from typing import List, Dict, Tuple
+from typing import AsyncGenerator, Dict, List, Tuple
 
 from models import Citation
 
@@ -18,12 +18,12 @@ class BaseGenerator(ABC):
     Contract
     --------
     generate_answer(question, context_chunks) -> (answer, citations, tokens_used)
+    stream_answer(question, context_chunks)   -> AsyncGenerator yielding SSE dicts
 
-    - answer       : Natural-language response grounded in the provided chunks.
-    - citations    : Deduplicated source references extracted from the chunks.
-    - tokens_used  : Total tokens consumed by the LLM call.
-                     Implementations that cannot report exact usage MUST return 0;
-                     callers treat 0 as "unavailable" rather than "zero tokens".
+    SSE event shapes
+    ----------------
+    Delta chunk  : {"delta": "<text>"}
+    Final event  : {"done": True, "citations": [...], "sources_used": N, "tokens_used": N}
     """
 
     @abstractmethod
@@ -32,7 +32,25 @@ class BaseGenerator(ABC):
         question: str,
         context_chunks: List[Dict],
     ) -> Tuple[str, List[Citation], int]:
-        """Generate a grounded answer from the retrieved context chunks."""
+        """
+        Generate a grounded answer from the retrieved context chunks.
+
+        Returns (answer, citations, tokens_used).
+        Implementations that cannot report exact token usage MUST return 0.
+        """
+        ...
+
+    @abstractmethod
+    async def stream_answer(
+        self,
+        question: str,
+        context_chunks: List[Dict],
+    ) -> AsyncGenerator[Dict, None]:
+        """
+        Stream the answer as an async generator of SSE-ready dicts.
+
+        Yields delta chunks followed by a single terminal done event.
+        """
         ...
 
     # ------------------------------------------------------------------

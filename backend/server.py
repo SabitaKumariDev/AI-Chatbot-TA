@@ -1,8 +1,9 @@
-from fastapi import FastAPI, APIRouter, File, UploadFile, Depends, HTTPException, status, Form
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, APIRouter, File, UploadFile, Depends, HTTPException, status, Form, BackgroundTasks
+from fastapi.responses import JSONResponse, StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
+import json
 import os
 import logging
 from pathlib import Path
@@ -302,6 +303,70 @@ async def ask_question(
     except Exception as e:
         logger.error(f"Query error: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/ask/stream")
+async def ask_question_stream(
+    question: str = Form(...),
+    user_email: str = Form(...),
+    user_role: str = Form("student"),
+    k_results: Optional[int] = Form(None),
+    background_tasks: BackgroundTasks = None,
+    database: AsyncIOMotorDatabase = Depends(get_db)
+):
+    """
+    Ask a question and receive a streaming SSE response.
+
+    Events:
+      {"delta": "<text>"}                           — incremental token
+      {"done": true, "citations": [...], ...}       — terminal event
+    """
+    start_time = time.time()
+    k = k_results or int(os.environ.get('K_RESULTS', 8))
+    retrieved_chunks = retriever.retrieve(question, k=k)
+
+    # Mutable closure state – populated as the stream runs, read by the BG log task.
+    stream_log: dict = {"answer": "", "tokens": 0, "citations_count": 0}
+
+    async def event_stream():
+        async for event in generator.stream_answer(question, retrieved_chunks):
+            if "delta" in event:
+                stream_log["answer"] += event["delta"]
+            if event.get("done"):
+                stream_log["tokens"] = event.get("tokens_used", 0)
+                stream_log["citations_count"] = event.get("sources_used", 0)
+            yield f"data: {json.dumps(event)}\n\n"
+
+    async def _log_query():
+        """Background task: persist query log after stream completes."""
+        try:
+            latency_ms = (time.time() - start_time) * 1000
+            query_log = QueryLog(
+                question=question,
+                answer=stream_log["answer"],
+                user_id=user_email,
+                user_role=user_role,
+                sources_used=stream_log["citations_count"],
+                latency_ms=latency_ms,
+                token_count=stream_log["tokens"] if stream_log["tokens"] > 0 else None,
+                found_answer=bool(stream_log["answer"].strip()),
+            )
+            log_dict = query_log.model_dump()
+            log_dict["timestamp"] = log_dict["timestamp"].isoformat()
+            await database.query_logs.insert_one(log_dict)
+        except Exception as log_err:
+            logger.warning("stream query log failed: %s", log_err)
+
+    if background_tasks is not None:
+        background_tasks.add_task(_log_query)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",   # disable nginx proxy buffering
+        },
+    )
 
 # Admin endpoints
 @api_router.post("/admin/reset")

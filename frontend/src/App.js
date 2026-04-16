@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './components/ui/card';
@@ -16,8 +16,15 @@ function App() {
   const [messages, setMessages] = useState([]);
   const [question, setQuestion] = useState('');
   const [loading, setLoading] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
   const [documents, setDocuments] = useState([]);
   const [stats, setStats] = useState(null);
+  const messagesEndRef = useRef(null);
+
+  // Auto-scroll chat to bottom when new content arrives
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
 
   // Auth functions
   const handleRegister = async (e) => {
@@ -117,43 +124,97 @@ function App() {
     setLoading(false);
   };
 
-  // Ask question
+  // Ask question — uses SSE streaming endpoint
   const handleAsk = async (e) => {
     e.preventDefault();
-    if (!question.trim()) return;
+    if (!question.trim() || isStreaming) return;
 
+    const currentQuestion = question.trim();
+    setQuestion('');
     setLoading(true);
-    setMessages([...messages, { role: 'user', content: question }]);
+    setIsStreaming(true);
+
+    // Append user message + empty assistant placeholder
+    setMessages(prev => [
+      ...prev,
+      { role: 'user', content: currentQuestion },
+      { role: 'assistant', content: '', streaming: true, citations: [] }
+    ]);
 
     try {
       const formData = new URLSearchParams();
-      formData.append('question', question);
+      formData.append('question', currentQuestion);
       formData.append('user_email', user.email);
-      formData.append('user_role', user.role);
+      formData.append('user_role', user.role || 'student');
 
-      const response = await fetch(`${API_URL}/ask`, {
+      const response = await fetch(`${API_URL}/ask/stream`, {
         method: 'POST',
-        body: formData
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: formData.toString(),
       });
-      const result = await response.json();
-      
-      if (response.ok) {
-        let answer = result.answer;
-        if (result.citations && result.citations.length > 0) {
-          answer += '\n\n📚 Citations:\n';
-          result.citations.forEach((cit, idx) => {
-            answer += `${idx + 1}. ${formatCitation(cit)}\n`;
-          });
+
+      if (!response.ok) {
+        throw new Error(`Server error ${response.status}`);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      const updateLastMsg = (updater) =>
+        setMessages(prev => {
+          const msgs = [...prev];
+          msgs[msgs.length - 1] = updater(msgs[msgs.length - 1]);
+          return msgs;
+        });
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() ?? '';
+
+        for (const part of parts) {
+          if (!part.startsWith('data: ')) continue;
+          const raw = part.slice(6).trim();
+          if (!raw) continue;
+
+          let event;
+          try { event = JSON.parse(raw); } catch { continue; }
+
+          if (event.delta !== undefined) {
+            updateLastMsg(msg => ({ ...msg, content: msg.content + event.delta }));
+          }
+
+          if (event.done) {
+            updateLastMsg(msg => ({
+              ...msg,
+              streaming: false,
+              citations: event.citations ?? [],
+            }));
+          }
         }
-        setMessages(prev => [...prev, { role: 'assistant', content: answer }]);
-      } else {
-        toast.error(result.detail || 'Query failed');
       }
     } catch (error) {
       toast.error('Error: ' + error.message);
+      setMessages(prev => {
+        const msgs = [...prev];
+        if (msgs[msgs.length - 1]?.streaming) {
+          msgs[msgs.length - 1] = {
+            role: 'assistant',
+            content: msgs[msgs.length - 1].content || 'An error occurred. Please try again.',
+            streaming: false,
+            citations: [],
+          };
+        }
+        return msgs;
+      });
+    } finally {
+      setLoading(false);
+      setIsStreaming(false);
     }
-    setQuestion('');
-    setLoading(false);
   };
 
   const formatCitation = (citation) => {
@@ -366,11 +427,24 @@ function App() {
                         }`}>
                           <p className="whitespace-pre-wrap" data-testid={msg.role === 'assistant' ? 'answer-text' : 'question-text'}>
                             {msg.content}
+                            {msg.streaming && (
+                              <span className="inline-block w-0.5 h-4 bg-gray-600 ml-0.5 animate-pulse align-middle" />
+                            )}
                           </p>
+                          {!msg.streaming && msg.citations && msg.citations.length > 0 && (
+                            <div className="mt-2 pt-2 border-t border-gray-100">
+                              <p className="text-xs font-semibold text-gray-500 mb-1">Sources</p>
+                              {msg.citations.map((cit, cidx) => (
+                                <p key={cidx} className="text-xs text-gray-500">
+                                  {cidx + 1}. {formatCitation(cit)}
+                                </p>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                     ))}
-                    {loading && <p className="text-gray-500 text-center">Thinking...</p>}
+                    <div ref={messagesEndRef} />
                   </div>
                   
                   <form onSubmit={handleAsk} className="flex gap-2">
@@ -378,10 +452,10 @@ function App() {
                       value={question}
                       onChange={(e) => setQuestion(e.target.value)}
                       placeholder="Ask a question about the course materials..."
-                      disabled={loading}
+                      disabled={isStreaming}
                       data-testid="question-input"
                     />
-                    <Button type="submit" disabled={loading} data-testid="ask-button">
+                    <Button type="submit" disabled={isStreaming || !question.trim()} data-testid="ask-button">
                       <Send className="w-4 h-4" />
                     </Button>
                   </form>
