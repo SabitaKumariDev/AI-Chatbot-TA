@@ -148,38 +148,44 @@ See: `/docs/SPRINT_PLAN.md`
 
 ---
 
-## What's Been Implemented (v0.1.0)
+## What's Been Implemented
 
-### Backend
+### v0.1.0 (Baseline)
 - [x] FastAPI server with REST endpoints
 - [x] JWT authentication (basic, single token)
 - [x] MongoDB for metadata storage
 - [x] ChromaDB for vector storage
 - [x] Document ingestion (PDF, DOCX, PPTX, TXT, Web)
 - [x] Hybrid retrieval (vector + BM25)
-- [x] **MOCK** LLM generator (not real)
 
-### Frontend
-- [x] React app with shadcn/ui
-- [x] Login/Register flow
-- [x] Chat interface
-- [x] Document upload
-- [x] Document list with delete
-- [x] Admin stats panel
-
-### Testing
-- [x] Basic integration tests
+### v0.2.0 (OpenAI GPT Integration — Sprint 1 partial)
+**Date: April 2026**
+- [x] **Provider abstraction** — `BaseGenerator` ABC in `rag/base_generator.py`
+- [x] **OpenAIGenerator** — Real GPT calls via `emergentintegrations` (`rag/generator.py`)
+  - Model configurable via `OPENAI_MODEL` (default code: `gpt-5.4-mini`; Emergent key uses `gpt-5.2`)
+  - Timeout handling (`asyncio.wait_for`, `OPENAI_TIMEOUT_SECONDS`)
+  - Auth/rate-limit error handling with graceful `FALLBACK_ANSWER`
+  - Structured logging: latency_ms, tokens_est, session_id
+  - Token count stored in `QueryLog.token_count`
+- [x] **MockLLMGenerator** kept for offline/test use (`LLM_PROVIDER=mock`)
+- [x] **create_generator() factory** resolves provider from env vars
+- [x] **Embedding abstraction** — `create_embedding_model()` factory
+  - `EmbeddingModel` (SentenceTransformer, local, default)
+  - `OpenAIEmbeddingModel` (text-embedding-3-small/large, optional)
+- [x] **VectorStore** `embedding_dim` now configurable
+- [x] **23 pytest tests** passing in `backend/tests/`
+- [x] **`.env.example`** with full documentation of all env vars
+- [x] `emergentintegrations`, `pytest-asyncio` added to requirements.txt
 
 ---
 
 ## What's NOT Implemented (Backlog)
 
 ### P0 - Critical
-- [ ] Real LLM integration (Ollama)
-- [ ] JWT refresh tokens
-- [ ] PostgreSQL migration
+- [ ] JWT enforcement on protected routes (`/api/ask`, `/api/ingest/*`, `/api/admin/*`)
+- [ ] Persist JWT token in `localStorage` (lost on page refresh)
 - [ ] Multi-tenant isolation
-- [ ] Background job queue
+- [ ] Background job queue (Celery + Redis)
 
 ### P1 - Important
 - [ ] Conversation persistence

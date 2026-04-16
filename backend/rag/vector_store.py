@@ -5,14 +5,21 @@ import uuid
 import os
 
 class VectorStore:
-    def __init__(self, persist_directory: str = './data/chroma', collection_name: str = 'classroom_rag'):
+    def __init__(
+        self,
+        persist_directory: str = './data/chroma',
+        collection_name: str = 'classroom_rag',
+        embedding_dim: int = 384,
+    ):
         """
         Initialize ChromaDB vector store (embedded, no Docker required).
+        embedding_dim is used for stats reporting only; ChromaDB infers
+        the actual dimension from the first batch of vectors added.
         """
         os.makedirs(persist_directory, exist_ok=True)
         self.client = chromadb.PersistentClient(path=persist_directory)
         self.collection_name = collection_name
-        self.embedding_dim = 384  # all-MiniLM-L6-v2 dimension
+        self.embedding_dim = embedding_dim
         self.collection = None
     
     def create_collection(self):

@@ -31,11 +31,11 @@ from ingestion.txt_parser import extract_text_from_txt
 from ingestion.web_parser import extract_text_from_url
 
 # Import RAG components
-from rag.embeddings import EmbeddingModel
+from rag.embeddings import create_embedding_model
 from rag.vector_store import VectorStore
 from rag.chunker import create_chunks_with_metadata
 from rag.retriever import HybridRetriever
-from rag.generator import MockLLMGenerator
+from rag.generator import create_generator
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -46,13 +46,14 @@ client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
 # Initialize RAG components
-embedding_model = EmbeddingModel(model_name=os.environ.get('EMBED_MODEL', 'all-MiniLM-L6-v2'))
+embedding_model = create_embedding_model()
 vector_store = VectorStore(
-    persist_directory=os.environ.get('CHROMA_PERSIST_DIR', './data/chroma')
+    persist_directory=os.environ.get('CHROMA_PERSIST_DIR', './data/chroma'),
+    embedding_dim=embedding_model.dimension,
 )
 vector_store.create_collection()
 retriever = HybridRetriever(vector_store, embedding_model)
-generator = MockLLMGenerator()
+generator = create_generator()
 
 # Create the main app
 app = FastAPI(title="ClassroomRAG API")
@@ -266,8 +267,8 @@ async def ask_question(
         k = k_results or int(os.environ.get('K_RESULTS', 8))
         retrieved_chunks = retriever.retrieve(question, k=k)
         
-        # Generate answer
-        answer, citations = generator.generate_answer(question, retrieved_chunks)
+        # Generate answer  (async – real OpenAI call or mock)
+        answer, citations, tokens_used = await generator.generate_answer(question, retrieved_chunks)
         
         # Create response
         response = QueryResponse(
@@ -285,7 +286,12 @@ async def ask_question(
             user_role=user_role,
             sources_used=len(citations),
             latency_ms=latency_ms,
-            found_answer=(answer != "Not found in provided materials.")
+            token_count=tokens_used if tokens_used > 0 else None,
+            found_answer=(answer not in (
+                "Not found in provided materials.",
+                "No relevant materials found to answer this question.",
+                "I was unable to generate a response at this time. Please try again later.",
+            ))
         )
         log_dict = query_log.model_dump()
         log_dict['timestamp'] = log_dict['timestamp'].isoformat()

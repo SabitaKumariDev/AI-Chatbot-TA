@@ -1,136 +1,334 @@
-from typing import List, Dict
-from models import Citation
-import re
+"""
+LLM Generator providers for ClassroomRAG.
 
-class MockLLMGenerator:
+Providers
+---------
+- OpenAIGenerator : Real generation via OpenAI GPT (uses emergentintegrations).
+- MockLLMGenerator: Deterministic mock for testing / offline fallback.
+
+Factory
+-------
+Use `create_generator()` to get the right provider from environment config.
+LLM_PROVIDER=mock  → MockLLMGenerator (no API key needed)
+OPENAI_API_KEY or EMERGENT_LLM_KEY set → OpenAIGenerator
+Otherwise          → MockLLMGenerator (with warning log)
+"""
+
+import asyncio
+import logging
+import os
+import time
+import uuid
+from typing import Dict, List, Optional, Tuple
+
+from models import Citation
+from rag.base_generator import BaseGenerator
+
+logger = logging.getLogger(__name__)
+
+# Lazy-loaded at first use so the module can be imported even if the
+# library is absent (useful in pure-unit-test environments).
+try:
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+    _EMERGENT_AVAILABLE = True
+except ImportError:
+    _EMERGENT_AVAILABLE = False
+    logger.warning(
+        "emergentintegrations not found. OpenAIGenerator will raise at runtime. "
+        "Install with: pip install emergentintegrations "
+        "--extra-index-url https://d33sy5i8bnduwe.cloudfront.net/simple/"
+    )
+
+# Returned verbatim when generation fails – keeps /api/ask working.
+FALLBACK_ANSWER = (
+    "I was unable to generate a response at this time. "
+    "Please try again later."
+)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# OpenAI Generator
+# ─────────────────────────────────────────────────────────────────────────────
+
+class OpenAIGenerator(BaseGenerator):
     """
-    Mock LLM generator for testing.
-    Will be replaced with actual Ollama integration.
+    RAG answer generator backed by OpenAI GPT via emergentintegrations.
+
+    Each call creates a fresh LlmChat session (stateless) so there is no
+    cross-request context leakage.  For multi-turn conversation persistence,
+    handle history at the application layer and include it in the prompt.
+
+    Parameters
+    ----------
+    api_key          : OpenAI API key or Emergent universal key.
+    model            : Model name, e.g. "gpt-5.4-mini".
+    timeout_seconds  : Hard timeout for the chat.send_message call.
+    reasoning_effort : "low" | "medium" | "high" | None.
+                       Applicable to o-series reasoning models only.
+                       Stored for future use; has no effect on chat models.
     """
-    
-    def generate_answer(self, question: str, context_chunks: List[Dict]) -> tuple[str, List[Citation]]:
-        """
-        Generate answer from context chunks.
-        Returns (answer, citations).
-        """
-        if not context_chunks:
-            return "Not found in provided materials.", []
-        
-        # Extract unique sources
-        citations = []
-        sources_text = []
-        
-        for chunk in context_chunks:
-            citation = self._create_citation(chunk)
-            if citation not in citations:
-                citations.append(citation)
-            sources_text.append(chunk['text'][:200])  # First 200 chars
-        
-        # Mock answer generation
-        answer = self._mock_generate(question, sources_text, citations)
-        
-        return answer, citations
-    
-    def _create_citation(self, chunk: Dict) -> Citation:
-        """
-        Create citation from chunk metadata.
-        """
-        citation = Citation(
-            source_type=chunk.get('source_type', 'unknown'),
-            filename=chunk.get('filename'),
-            url=chunk.get('url'),
-            page_number=chunk.get('page_number'),
-            section=chunk.get('section'),
-            heading=chunk.get('heading'),
-            text_snippet=chunk['text'][:150] + '...' if len(chunk['text']) > 150 else chunk['text']
+
+    # System prompt tuned for RAG — answer only from supplied context.
+    _SYSTEM_PROMPT = (
+        "You are a helpful teaching assistant for a university course. "
+        "Answer the student's question using ONLY the provided course materials "
+        "as context. Be concise, accurate, and cite sources by their [index] number "
+        "when referencing specific material. "
+        "If the answer cannot be found in the provided materials, clearly state: "
+        "'I could not find this information in the uploaded course materials.'"
+    )
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "gpt-5.4-mini",
+        timeout_seconds: int = 60,
+        reasoning_effort: Optional[str] = None,
+    ) -> None:
+        self.api_key = api_key
+        self.model = model
+        self.timeout_seconds = timeout_seconds
+        self.reasoning_effort = reasoning_effort
+        logger.info(
+            "OpenAIGenerator ready: model=%s timeout=%ds",
+            model,
+            timeout_seconds,
         )
-        return citation
-    
-    def _mock_generate(self, question: str, sources: List[str], citations: List[Citation]) -> str:
-        """
-        Mock answer generation - creates coherent answers from retrieved chunks.
-        """
-        if not sources:
-            return "Not found in provided materials."
-        
-        # Clean and filter sources
-        def clean_text(text):
-            """Remove headers, copyright notices, and clean up text."""
-            lines = text.split('\n')
-            cleaned_lines = []
-            for line in lines:
-                line = line.strip()
-                # Skip common headers and copyright notices
-                if any(skip in line.lower() for skip in [
-                    'chapter ', 'these materials are ©', 'any dissemination',
-                    'all rights reserved', 'copyright', 'page ', '|', 'table of contents'
-                ]):
-                    continue
-                if line and len(line) > 10:  # Keep meaningful lines
-                    cleaned_lines.append(line)
-            return ' '.join(cleaned_lines)
-        
-        # Extract and clean relevant information
-        cleaned_sources = []
-        for source in sources[:5]:
-            cleaned = clean_text(source)
-            if cleaned and len(cleaned) > 50:  # Only substantial content
-                cleaned_sources.append(cleaned)
-        
-        if not cleaned_sources:
-            # Fallback to original sources if cleaning removes everything
-            cleaned_sources = [s.strip() for s in sources[:3] if len(s.strip()) > 50]
-        
-        if not cleaned_sources:
-            return "Not found in provided materials."
-        
-        # Create answer intro
-        answer_intro = "Based on the course materials:\n\n"
-        
-        # Combine most relevant chunks
-        main_content = " ".join(cleaned_sources[:2])
-        
-        # Limit length
-        if len(main_content) > 600:
-            # Find last complete sentence within limit
-            cutoff = main_content[:600].rfind('.')
-            if cutoff > 400:
-                main_content = main_content[:cutoff + 1]
+
+    # ------------------------------------------------------------------
+    # Prompt construction
+    # ------------------------------------------------------------------
+
+    def _build_context_block(self, chunks: List[Dict]) -> str:
+        lines = ["Context from course materials:\n"]
+        for i, chunk in enumerate(chunks, 1):
+            source = chunk.get("filename") or chunk.get("url") or "unknown source"
+            page = chunk.get("page_number")
+            loc = f", page {page}" if page else ""
+            lines.append(f"[{i}] (Source: {source}{loc})")
+            lines.append(chunk.get("text", ""))
+            lines.append("")
+        return "\n".join(lines)
+
+    def _build_prompt(self, question: str, context_block: str) -> str:
+        return f"{context_block}\nStudent Question: {question}"
+
+    # ------------------------------------------------------------------
+    # Token estimation (rough: ~4 characters per token)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _estimate_tokens(*texts: str) -> int:
+        return sum(len(t) for t in texts) // 4
+
+    # ------------------------------------------------------------------
+    # Core generation
+    # ------------------------------------------------------------------
+
+    async def generate_answer(
+        self,
+        question: str,
+        context_chunks: List[Dict],
+    ) -> Tuple[str, List[Citation], int]:
+        if not context_chunks:
+            return "No relevant materials found to answer this question.", [], 0
+
+        if not _EMERGENT_AVAILABLE:
+            raise RuntimeError(
+                "emergentintegrations is not installed. "
+                "Run: pip install emergentintegrations "
+                "--extra-index-url https://d33sy5i8bnduwe.cloudfront.net/simple/"
+            )
+
+        context_block = self._build_context_block(context_chunks)
+        prompt = self._build_prompt(question, context_block)
+        citations = self._extract_citations(context_chunks)
+
+        session_id = str(uuid.uuid4())
+        chat = LlmChat(
+            api_key=self.api_key,
+            session_id=session_id,
+            system_message=self._SYSTEM_PROMPT,
+        ).with_model("openai", self.model)
+
+        start = time.monotonic()
+
+        try:
+            response = await asyncio.wait_for(
+                chat.send_message(UserMessage(text=prompt)),
+                timeout=self.timeout_seconds,
+            )
+            latency_ms = (time.monotonic() - start) * 1000
+            tokens_used = self._estimate_tokens(prompt, str(response))
+            logger.info(
+                "llm_call success | model=%s latency_ms=%.1f tokens_est=%d session=%s",
+                self.model,
+                latency_ms,
+                tokens_used,
+                session_id,
+            )
+            return str(response), citations, tokens_used
+
+        except asyncio.TimeoutError:
+            latency_ms = (time.monotonic() - start) * 1000
+            logger.error(
+                "llm_call timeout | model=%s elapsed_ms=%.1f limit_s=%d session=%s",
+                self.model,
+                latency_ms,
+                self.timeout_seconds,
+                session_id,
+            )
+            return FALLBACK_ANSWER, citations, 0
+
+        except Exception as exc:
+            latency_ms = (time.monotonic() - start) * 1000
+            reason = str(exc)
+            if any(k in reason.lower() for k in ("auth", "api key", "401", "unauthorized")):
+                logger.error(
+                    "llm_call auth_error | model=%s reason=%s session=%s",
+                    self.model, reason, session_id,
+                )
+            elif any(k in reason.lower() for k in ("rate", "429", "quota")):
+                logger.warning(
+                    "llm_call rate_limit | model=%s reason=%s session=%s",
+                    self.model, reason, session_id,
+                )
             else:
-                main_content = main_content[:600] + "..."
-        
-        answer = answer_intro + main_content
-        
-        # Add concise source reference
-        if citations:
-            unique_sources = set()
-            for cit in citations[:3]:
-                if cit.filename:
-                    unique_sources.add(cit.filename)
-                elif cit.url:
-                    unique_sources.add(cit.url)
-            
-            if unique_sources:
-                sources_list = list(unique_sources)[:2]
-                answer += f"\n\n📚 Main sources: {', '.join(sources_list)}"
-        
+                logger.error(
+                    "llm_call error | model=%s latency_ms=%.1f reason=%s session=%s",
+                    self.model, latency_ms, reason, session_id,
+                )
+            return FALLBACK_ANSWER, citations, 0
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Mock Generator  (keep for offline dev / unit tests)
+# ─────────────────────────────────────────────────────────────────────────────
+
+class MockLLMGenerator(BaseGenerator):
+    """
+    Deterministic mock generator — no API call, no keys required.
+
+    Useful for:
+    - Local development without API credentials.
+    - Unit-test isolation (avoids network dependency).
+    - Regression testing of the retrieval pipeline.
+    """
+
+    async def generate_answer(
+        self,
+        question: str,
+        context_chunks: List[Dict],
+    ) -> Tuple[str, List[Citation], int]:
+        if not context_chunks:
+            return "Not found in provided materials.", [], 0
+
+        citations = self._extract_citations(context_chunks)
+        answer = self._compose_answer(question, context_chunks, citations)
+        return answer, citations, 0
+
+    # ------------------------------------------------------------------
+    # Deterministic answer assembly from retrieved text
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _clean_text(text: str) -> str:
+        skip_fragments = [
+            "chapter ", "these materials are ©", "any dissemination",
+            "all rights reserved", "copyright", "page ", "table of contents",
+        ]
+        lines = [
+            line.strip() for line in text.split("\n")
+            if line.strip()
+            and len(line.strip()) > 10
+            and not any(f in line.lower() for f in skip_fragments)
+        ]
+        return " ".join(lines)
+
+    def _compose_answer(
+        self,
+        question: str,
+        chunks: List[Dict],
+        citations: List[Citation],
+    ) -> str:
+        cleaned = [
+            self._clean_text(c.get("text", "")[:200]) for c in chunks[:5]
+        ]
+        cleaned = [t for t in cleaned if len(t) > 50] or [
+            c.get("text", "").strip()[:200] for c in chunks[:3]
+        ]
+        if not cleaned:
+            return "Not found in provided materials."
+
+        content = " ".join(cleaned[:2])
+        if len(content) > 600:
+            cut = content[:600].rfind(".")
+            content = content[: cut + 1] if cut > 400 else content[:600] + "..."
+
+        answer = f"Based on the course materials:\n\n{content}"
+
+        unique_sources = list(
+            {cit.filename or cit.url for cit in citations[:3] if cit.filename or cit.url}
+        )
+        if unique_sources:
+            answer += f"\n\nSources: {', '.join(unique_sources[:2])}"
         return answer
-    
-    def _format_citation(self, citation: Citation) -> str:
-        """
-        Format citation for inline display.
-        """
-        if citation.source_type == 'pdf':
-            page_info = f", p.{citation.page_number}" if citation.page_number else ""
-            heading_info = f", \"{citation.heading}\"" if citation.heading else ""
-            return f"(PDF: {citation.filename}{page_info}{heading_info})"
-        elif citation.source_type == 'web':
-            return f"(Web: {citation.url})"
-        elif citation.source_type == 'docx':
-            section_info = f", \"{citation.section}\"" if citation.section else ""
-            return f"(DOCX: {citation.filename}{section_info})"
-        elif citation.source_type == 'pptx':
-            slide_info = f", slide {citation.page_number}" if citation.page_number else ""
-            return f"(PPTX: {citation.filename}{slide_info})"
-        else:
-            return f"({citation.source_type}: {citation.filename or citation.url})"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Factory
+# ─────────────────────────────────────────────────────────────────────────────
+
+def create_generator() -> BaseGenerator:
+    """
+    Instantiate the correct generator from environment configuration.
+
+    Resolution order
+    ----------------
+    1. LLM_PROVIDER=mock           → MockLLMGenerator (no key needed)
+    2. OPENAI_API_KEY set          → OpenAIGenerator with that key
+    3. EMERGENT_LLM_KEY set        → OpenAIGenerator with Emergent universal key
+    4. Nothing configured          → MockLLMGenerator (logs a warning)
+
+    Config env vars (all optional, sensible defaults supplied)
+    ----------------------------------------------------------
+    LLM_PROVIDER             "openai" | "mock"          default: "openai"
+    OPENAI_API_KEY           Your OpenAI secret key
+    EMERGENT_LLM_KEY         Emergent universal key (alternative to OPENAI_API_KEY)
+    OPENAI_MODEL             Model name                  default: "gpt-5.4-mini"
+    OPENAI_TIMEOUT_SECONDS   Hard timeout in seconds     default: 60
+    OPENAI_REASONING_EFFORT  "low"|"medium"|"high"|""    default: unset
+    """
+    provider = os.environ.get("LLM_PROVIDER", "openai").lower()
+
+    if provider == "mock":
+        logger.info("Generator: MockLLMGenerator (LLM_PROVIDER=mock)")
+        return MockLLMGenerator()
+
+    api_key = (
+        os.environ.get("OPENAI_API_KEY")
+        or os.environ.get("EMERGENT_LLM_KEY", "")
+    )
+
+    if not api_key:
+        logger.warning(
+            "Generator: no OPENAI_API_KEY or EMERGENT_LLM_KEY found — "
+            "falling back to MockLLMGenerator. Set one of these keys to enable "
+            "real OpenAI generation."
+        )
+        return MockLLMGenerator()
+
+    model = os.environ.get("OPENAI_MODEL", "gpt-5.4-mini")
+    timeout = int(os.environ.get("OPENAI_TIMEOUT_SECONDS", "60"))
+    reasoning_effort = os.environ.get("OPENAI_REASONING_EFFORT") or None
+
+    logger.info(
+        "Generator: OpenAIGenerator model=%s timeout=%ds reasoning_effort=%s",
+        model,
+        timeout,
+        reasoning_effort,
+    )
+    return OpenAIGenerator(
+        api_key=api_key,
+        model=model,
+        timeout_seconds=timeout,
+        reasoning_effort=reasoning_effort,
+    )
