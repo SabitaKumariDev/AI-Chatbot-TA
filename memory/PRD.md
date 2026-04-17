@@ -152,7 +152,7 @@ REDIS_URL, CELERY_BROKER_URL, CELERY_RESULT_BACKEND
 - [x] Frontend error toast fix (single response body read) ✅
 
 ## P1 Remaining
-- [ ] Rate limiting per user/IP
+- [x] Rate limiting per user/IP ✅
 
 ## P2 Backlog
 - [ ] Observability (Prometheus + Grafana, structured JSON logging)
@@ -176,6 +176,31 @@ REDIS_URL, CELERY_BROKER_URL, CELERY_RESULT_BACKEND
 - `/app/backend/tasks/ingestion.py` — `process_ingestion_job` Celery task
 - `/app/backend/models.py` — Pydantic models (includes IngestionJob)
 - `/app/backend/auth.py` — JWT logic
+- `/app/backend/database.py` — MongoDB motor connection (lazy init)
+- `/app/backend/seed.py` — Professor seed script
+- `/app/backend/rag/generator.py` — OpenAI GPT-5.2 via emergentintegrations
+- `/app/backend/rag/retriever.py` — HybridRetriever (vector + BM25, course_id filter, workspace_id)
+- `/app/backend/rag/vector_store.py` — MultiTenant ChromaDB (per-course collections, fresh client per search)
+- `/app/backend/tests/test_pipeline.py` — 11 pipeline tests
+- `/app/backend/tests/test_sprint3.py` — 20 Sprint 3 tests
+- `/app/backend/tests/test_isolation.py` — 10 isolation/RBAC tests (NEW)
+
+### Frontend
+- `/app/frontend/src/App.js` — React monolith (all UI)
+
+### Infrastructure
+- `/etc/supervisor/conf.d/supervisord_celery.conf` — Redis + Celery supervisor entries
+
+---
+
+## Known Limitations
+1. **Single Celery worker** (`--concurrency=1`) — avoids ChromaDB concurrent write conflicts
+2. **Fresh PersistentClient per search** — workaround for multi-process ChromaDB state; small latency cost (~5ms per query)
+3. **Temp files in /tmp** — lost on pod restart; in-progress jobs may appear stuck after restart
+4. **No job cancellation** — once queued, jobs cannot be cancelled
+5. **Students see all courses** — no enrollment system yet (professors own/restrict courses, students can query any)
+6. **General collection** — documents uploaded without course_id go to 'general' collection; NOT queryable via /ask (fail-safe)
+logic
 - `/app/backend/database.py` — MongoDB motor connection (lazy init)
 - `/app/backend/seed.py` — Professor seed script
 - `/app/backend/rag/generator.py` — OpenAI GPT-5.2 via emergentintegrations

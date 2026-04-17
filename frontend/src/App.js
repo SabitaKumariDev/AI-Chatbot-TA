@@ -368,7 +368,13 @@ function App() {
       // 429: rate limit before stream starts — show inline error
       if (response.status === 429) {
         let retryAfter = 60;
-        try { const d = await response.json(); retryAfter = d.detail?.retry_after || 60; } catch { /* ignore */ }
+        try {
+          // Guard against proxy/recorder pre-consuming the response body
+          if (!response.bodyUsed) {
+            const d = await response.json();
+            retryAfter = d.detail?.retry_after || 60;
+          }
+        } catch { /* ignore — use default retryAfter */ }
         const errMsg = `Too many questions. Please wait ${retryAfter} second${retryAfter === 1 ? '' : 's'} before asking again.`;
         toast.error(errMsg);
         setMessages(prev => {
