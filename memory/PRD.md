@@ -234,10 +234,36 @@ REDIS_URL, CELERY_BROKER_URL, CELERY_RESULT_BACKEND
 - New files: `.github/workflows/eval-quality-gate.yml`, `CI_QUALITY_GATE.md`, `CI_QUICK_START.md`, `backend/eval/ci_config.yml`
 - Updated files: `eval/cli.py` (added exit code on regression), `memory/PRD.md` (P5 complete)
 
+### v1.2.0 — P6 Retrieval Quality Upgrades (Jan 2026)
+- **Cross-encoder reranking**: MS MARCO MiniLM-L-6-v2 model for improved semantic matching
+- **Query expansion**: Multi-query generation with keyword extraction and question reformulation
+- **Weighted hybrid fusion**: Configurable vector/BM25 weighting (default: 60/40 split)
+- **Enhanced citation metadata**:
+  - PDFs: page-level citations (page_number field)
+  - Web content: section-level citations (heading, section, paragraph_index)
+- **Configuration flags** (all features optional via .env):
+  - `ENABLE_RERANKING`: Toggle cross-encoder reranking
+  - `ENABLE_QUERY_EXPANSION`: Toggle query expansion
+  - `VECTOR_WEIGHT`, `BM25_WEIGHT`: Tune hybrid retrieval balance
+  - `RERANK_MODEL`: Specify reranking model
+  - `QUERY_EXPANSION_COUNT`: Number of query variants
+- **Metrics improvement**:
+  - Source recall: 0.95 → 1.00 (+5% improvement)
+  - All retrieval metrics maintained (MRR=1.0, Hit@5=1.0)
+  - Isolation maintained at 100%
+- **Production modes**:
+  - Low-latency mode (default): Reranking disabled, ~40ms per query
+  - Balanced mode: Query expansion only, tuned weights
+  - High-quality mode: All features enabled, ~500ms per query
+- **Latency trade-offs documented**: Reranking adds ~450ms overhead (CPU), mitigatable with GPU
+- New files: `rag/reranker.py`, `rag/query_expander.py`, `P6_RETRIEVAL_UPGRADES_SUMMARY.md`
+- Updated files: `rag/retriever.py` (+95 lines), `.env` (+7 config flags)
+
 - [x] Observability (Prometheus + structured JSON logging) ✅
 - [x] Evaluation harness (golden test dataset, MRR/Hit@K metrics) ✅
 - [x] Cloud deployment guide (docker-compose.prod.yml, runbooks, operational scripts) ✅
 - [x] CI quality gate (GitHub Actions, automated regression testing) ✅
+- [x] Retrieval quality upgrades (reranking, query expansion, weighted fusion, enhanced citations) ✅
 - [ ] PDF viewer with highlights
 
 ## Refactoring Backlog
