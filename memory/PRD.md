@@ -1,7 +1,7 @@
 # ClassroomRAG - Product Requirements Document
 
-**Version**: 6.0 (P2 Observability Complete)
-**Last Updated**: June 2026
+**Version**: 7.0 (P4 Cloud Deployment Complete)
+**Last Updated**: January 2026
 
 ---
 
@@ -182,9 +182,36 @@ REDIS_URL, CELERY_BROKER_URL, CELERY_RESULT_BACKEND
 - **Baseline saved**: `v1_retrieval_only` — MRR=1.0, Hit@5=1.0 against seeded fixture data.
 - **84/84 unit tests pass** (`tests/test_eval.py`).
 - New files: `eval/__init__.py`, `eval/dataset.py`, `eval/metrics.py`, `eval/answer_eval.py`, `eval/regression.py`, `eval/reporter.py`, `eval/runner.py`, `eval/cli.py`, `eval/seed_eval_data.py`, `eval/data/golden_dataset.json`, `eval/data/fixtures/*.txt`, `routes/eval_routes.py`, `tests/test_eval.py`, `memory/EVALUATION.md`.
+
+### v1.0.0 — P4 Cloud Deployment (Jan 2026)
+- **Production Docker Compose**: `docker-compose.prod.yml` with all services (backend, frontend, MongoDB, Redis, Celery worker, optional Prometheus)
+- **Dockerfiles**: Separate Dockerfiles for backend, frontend, and Celery worker with health checks and optimized builds
+- **Environment configuration**: `.env.prod.example` template with comprehensive variable documentation and production checklist
+- **Enhanced health checks**: Three-tier health endpoints in server.py:
+  - `/api/health/live` — Liveness probe (process alive check)
+  - `/api/health/ready` — Readiness probe (all dependencies validated: MongoDB, Redis, ChromaDB, Celery)
+  - `/api/health` — Basic health (backward compatibility)
+- **Operational scripts** (`/app/scripts/`):
+  - `deploy.sh` — First-time deployment with health check waits and database seeding
+  - `restart.sh` — Service restart (all or specific service)
+  - `logs.sh` — Log viewer with follow mode
+  - `health-check.sh` — Comprehensive health check for all services
+  - `backup.sh` — Automated backup (MongoDB + ChromaDB) with 7-day retention
+  - `restore.sh` — Disaster recovery restore (full or selective)
+- **Monitoring**: Prometheus integration with metrics scraping configuration (`prometheus.yml`)
+- **Persistence**: Docker volumes for MongoDB data, ChromaDB vectors, Redis cache, logs, and temp uploads
+- **Security**: Production-ready configuration with authentication, CORS, rate limiting, secrets management
+- **Documentation**:
+  - `DEPLOYMENT_PRODUCTION.md` — Complete 1000+ line deployment guide covering architecture, setup, health checks, persistence, operations, security, monitoring, backup/restore, troubleshooting, scaling, and known limitations
+  - `scripts/README.md` — Quick reference for operational scripts
+  - `VALIDATION.md` — Comprehensive validation and testing guide
+  - Updated `DEPLOYMENT.md` — Added reference to production guide
+- New files: `docker-compose.prod.yml`, `.env.prod.example`, `prometheus.yml`, `Dockerfile.backend`, `Dockerfile.frontend`, `Dockerfile.celery`, `scripts/deploy.sh`, `scripts/restart.sh`, `scripts/logs.sh`, `scripts/health-check.sh`, `scripts/backup.sh`, `scripts/restore.sh`, `DEPLOYMENT_PRODUCTION.md`, `scripts/README.md`, `VALIDATION.md`
+- Updated files: `server.py` (enhanced health endpoints), `DEPLOYMENT.md` (added production reference)
+
 - [x] Observability (Prometheus + structured JSON logging) ✅
 - [x] Evaluation harness (golden test dataset, MRR/Hit@K metrics) ✅
-- [ ] Cloud deployment guide (docker-compose.prod.yml, runbooks)
+- [x] Cloud deployment guide (docker-compose.prod.yml, runbooks, operational scripts) ✅
 - [ ] PDF viewer with highlights
 
 ## Refactoring Backlog

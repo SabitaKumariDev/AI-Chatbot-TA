@@ -872,13 +872,95 @@ async def delete_document(
 
 @api_router.get("/health")
 async def health_check(database: AsyncIOMotorDatabase = Depends(get_db)):
-    """Health check endpoint."""
+    """Basic health check endpoint - returns 200 if service is up."""
     try:
         vector_stats = vector_store.get_stats()
         await database.command('ping')
         return {"status": "healthy", "vector_store": vector_stats, "database": "connected"}
     except Exception as e:
         return {"status": "unhealthy", "error": str(e)}
+
+@api_router.get("/health/ready")
+async def readiness_check(database: AsyncIOMotorDatabase = Depends(get_db)):
+    """
+    Comprehensive readiness check - validates all critical dependencies.
+    Returns 200 only if all services are ready to accept traffic.
+    """
+    health_status = {
+        "status": "ready",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "checks": {}
+    }
+    all_healthy = True
+    
+    # Check MongoDB
+    try:
+        await database.command('ping')
+        health_status["checks"]["mongodb"] = {"status": "healthy", "message": "Connected"}
+    except Exception as e:
+        health_status["checks"]["mongodb"] = {"status": "unhealthy", "error": str(e)}
+        all_healthy = False
+    
+    # Check Redis
+    try:
+        import redis
+        redis_client = redis.from_url(os.environ.get('REDIS_URL', 'redis://localhost:6379/0'))
+        redis_client.ping()
+        redis_client.close()
+        health_status["checks"]["redis"] = {"status": "healthy", "message": "Connected"}
+    except Exception as e:
+        health_status["checks"]["redis"] = {"status": "unhealthy", "error": str(e)}
+        all_healthy = False
+    
+    # Check Vector Store
+    try:
+        vector_stats = vector_store.get_stats()
+        health_status["checks"]["vector_store"] = {
+            "status": "healthy",
+            "stats": vector_stats
+        }
+    except Exception as e:
+        health_status["checks"]["vector_store"] = {"status": "unhealthy", "error": str(e)}
+        all_healthy = False
+    
+    # Check Celery (optional - won't fail readiness if Celery is down)
+    try:
+        from celery_app import celery_app
+        inspect = celery_app.control.inspect(timeout=2.0)
+        active_workers = inspect.active()
+        if active_workers:
+            health_status["checks"]["celery"] = {
+                "status": "healthy",
+                "workers": list(active_workers.keys())
+            }
+        else:
+            health_status["checks"]["celery"] = {
+                "status": "degraded",
+                "message": "No active workers (async ingestion unavailable)"
+            }
+    except Exception as e:
+        health_status["checks"]["celery"] = {
+            "status": "degraded",
+            "error": str(e),
+            "message": "Celery unavailable (async ingestion will fail)"
+        }
+    
+    if not all_healthy:
+        health_status["status"] = "unhealthy"
+        return JSONResponse(status_code=503, content=health_status)
+    
+    return health_status
+
+@api_router.get("/health/live")
+async def liveness_check():
+    """
+    Liveness check - minimal check that service is running.
+    Used by container orchestrators to detect if service needs restart.
+    """
+    return {
+        "status": "alive",
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
 
 
 # ─── Prometheus Metrics endpoint ──────────────────────────────────────────────

@@ -121,7 +121,7 @@ cat /var/log/supervisor/backend.out.log | grep '"job_id": "job-uuid-here"'
 ### Testing request ID propagation
 
 ```bash
-curl -s https://prod-rag-system.preview.emergentagent.com/api/health \
+curl -s https://qa-framework.preview.emergentagent.com/api/health \
   -H "X-Request-ID: my-test-id-123" \
   -I | grep x-request-id
 # → x-request-id: my-test-id-123

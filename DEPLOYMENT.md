@@ -1,5 +1,11 @@
 # ClassroomRAG Deployment Guide
 
+> **🚀 NEW: Production Deployment**  
+> For production deployment with Docker Compose, see [DEPLOYMENT_PRODUCTION.md](DEPLOYMENT_PRODUCTION.md)  
+> Complete guide with health checks, backup/restore, monitoring, and operational scripts.
+
+---
+
 ## Local Development Setup
 
 ### Prerequisites
