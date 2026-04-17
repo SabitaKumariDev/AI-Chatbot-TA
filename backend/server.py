@@ -1,5 +1,5 @@
 from fastapi import FastAPI, APIRouter, File, UploadFile, Depends, HTTPException, status, Form, BackgroundTasks, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse, Response
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -14,6 +14,19 @@ import time
 
 # Rate limiting
 from rate_limiter import ip_rate_limit, user_rate_limit
+
+# Observability: structured logging + metrics
+from observability.logging_config import setup_json_logging
+from observability.middleware import RequestTracingMiddleware
+from observability.context import get_request_id
+from observability.metrics import (
+    rag_queries_total,
+    rag_retrieval_duration_seconds,
+    rag_generation_duration_seconds,
+    rag_total_duration_seconds,
+    rag_chunks_retrieved,
+    rag_fallback_total,
+)
 
 # Import models
 from models import (
@@ -71,11 +84,8 @@ app = FastAPI(title="ClassroomRAG API")
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
+# Configure structured JSON logging (replaces basicConfig)
+setup_json_logging(os.environ.get("LOG_LEVEL", "INFO"))
 logger = logging.getLogger(__name__)
 
 # ─── Auth endpoints ────────────────────────────────────────────────────────────
@@ -193,9 +203,10 @@ async def upload_document(
         temp_path = UPLOAD_DIR / f"{job.id}_{filename}"
         temp_path.write_bytes(file_content)
 
-        # Store temp path in job record
+        # Store temp path + request_id in job record (request_id for Celery log correlation)
         job_dict = job.model_dump()
         job_dict['temp_file_path'] = str(temp_path)
+        job_dict['request_id'] = get_request_id()
         await database.ingestion_jobs.insert_one(job_dict)
 
         # Enqueue Celery task
@@ -243,6 +254,7 @@ async def ingest_url(
             url=url,
         )
         job_dict = job.model_dump()
+        job_dict['request_id'] = get_request_id()
         await database.ingestion_jobs.insert_one(job_dict)
 
         process_ingestion_job.delay(job.id)
@@ -320,12 +332,52 @@ async def ask_question(
             course_doc = await _get_course_with_access_check(database, course_id, current_user)
             workspace_id = course_doc.get("workspace_id")
 
-        # Retrieve relevant chunks
+        # ── Timed retrieval ────────────────────────────────────────────────
         k = k_results or int(os.environ.get('K_RESULTS', 8))
+        _retr_start = time.time()
         retrieved_chunks = retriever.retrieve(question, k=k, course_id=course_id, workspace_id=workspace_id)
-        
-        # Generate answer  (async – real OpenAI call or mock)
+        retrieval_ms = (time.time() - _retr_start) * 1000
+
+        # ── Timed generation ───────────────────────────────────────────────
+        _gen_start = time.time()
         answer, citations, tokens_used = await generator.generate_answer(question, retrieved_chunks)
+        gen_ms = (time.time() - _gen_start) * 1000
+
+        total_ms = (time.time() - start_time) * 1000
+
+        # ── Prometheus RAG metrics ─────────────────────────────────────────
+        _has_course = bool(course_id)
+        _has_results = bool(retrieved_chunks)
+        _model = os.environ.get("OPENAI_MODEL", "unknown")
+        rag_queries_total.labels(
+            has_course=str(_has_course).lower(),
+            has_results=str(_has_results).lower(),
+            stream="false",
+        ).inc()
+        rag_retrieval_duration_seconds.labels(has_course=str(_has_course).lower()).observe(retrieval_ms / 1000)
+        rag_generation_duration_seconds.labels(model=_model).observe(gen_ms / 1000)
+        rag_total_duration_seconds.labels(stream="false").observe(total_ms / 1000)
+        rag_chunks_retrieved.observe(len(retrieved_chunks))
+        if not retrieved_chunks:
+            rag_fallback_total.labels(reason="no_course" if not course_id else "empty_retrieval").inc()
+
+        # ── Structured RAG query log ───────────────────────────────────────
+        logger.info(
+            "rag_query",
+            extra={
+                "user_id": current_user.email,
+                "course_id": course_id,
+                "workspace_id": workspace_id,
+                "retrieval_latency_ms": round(retrieval_ms, 2),
+                "generation_latency_ms": round(gen_ms, 2),
+                "total_latency_ms": round(total_ms, 2),
+                "chunks_retrieved": len(retrieved_chunks),
+                "model_name": _model,
+                "tokens_used": tokens_used,
+                "has_results": _has_results,
+                "stream": False,
+            },
+        )
         
         # Persist conversation
         conv_id = await _get_or_create_conversation(
@@ -342,14 +394,13 @@ async def ask_question(
         )
         
         # Log query
-        latency_ms = (time.time() - start_time) * 1000
         query_log = QueryLog(
             question=question,
             answer=answer,
             user_id=current_user.email,
             user_role=current_user.role,
             sources_used=len(citations),
-            latency_ms=latency_ms,
+            latency_ms=total_ms,
             token_count=tokens_used if tokens_used > 0 else None,
             found_answer=(answer not in (
                 "Not found in provided materials.",
@@ -366,7 +417,7 @@ async def ask_question(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Query error: {str(e)}")
+        logger.error("ask_error", extra={"error": str(e), "course_id": course_id})
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -457,6 +508,7 @@ async def ask_question_stream(
     """
     start_time = time.time()
     k = k_results or int(os.environ.get('K_RESULTS', 8))
+    _model = os.environ.get("OPENAI_MODEL", "unknown")
 
     # Verify course access and resolve workspace_id
     workspace_id = None
@@ -464,7 +516,19 @@ async def ask_question_stream(
         course_doc = await _get_course_with_access_check(database, course_id, current_user)
         workspace_id = course_doc.get("workspace_id")
 
+    # ── Timed retrieval (recorded before streaming starts) ────────────────
+    _retr_start = time.time()
     retrieved_chunks = retriever.retrieve(question, k=k, course_id=course_id, workspace_id=workspace_id)
+    retrieval_ms = (time.time() - _retr_start) * 1000
+
+    _has_course = bool(course_id)
+    _has_results = bool(retrieved_chunks)
+
+    # Retrieval metrics recorded immediately (generation happens inside stream)
+    rag_retrieval_duration_seconds.labels(has_course=str(_has_course).lower()).observe(retrieval_ms / 1000)
+    rag_chunks_retrieved.observe(len(retrieved_chunks))
+    if not retrieved_chunks:
+        rag_fallback_total.labels(reason="no_course" if not course_id else "empty_retrieval").inc()
 
     # Create/get conversation BEFORE streaming so we can include its ID in done event.
     conv_id = await _get_or_create_conversation(
@@ -485,23 +549,52 @@ async def ask_question_stream(
             yield f"data: {json.dumps(event)}\n\n"
 
     async def _persist():
-        """Background task: save messages + query log after stream."""
+        """Background task: save messages + query log + metrics after stream."""
         try:
             await _save_messages(
                 database, conv_id, question,
                 stream_log["answer"], stream_log["citations_data"], stream_log["tokens"]
             )
         except Exception as exc:
-            logger.warning("message save failed: %s", exc)
+            logger.warning("message_save_failed", extra={"error": str(exc)})
         try:
-            latency_ms = (time.time() - start_time) * 1000
+            total_ms = (time.time() - start_time) * 1000
+            gen_ms = total_ms - retrieval_ms
+
+            # Prometheus metrics (generation + total)
+            rag_queries_total.labels(
+                has_course=str(_has_course).lower(),
+                has_results=str(_has_results).lower(),
+                stream="true",
+            ).inc()
+            rag_generation_duration_seconds.labels(model=_model).observe(gen_ms / 1000)
+            rag_total_duration_seconds.labels(stream="true").observe(total_ms / 1000)
+
+            # Structured log
+            logger.info(
+                "rag_query",
+                extra={
+                    "user_id": current_user.email,
+                    "course_id": course_id,
+                    "workspace_id": workspace_id,
+                    "retrieval_latency_ms": round(retrieval_ms, 2),
+                    "generation_latency_ms": round(gen_ms, 2),
+                    "total_latency_ms": round(total_ms, 2),
+                    "chunks_retrieved": len(retrieved_chunks),
+                    "model_name": _model,
+                    "tokens_used": stream_log["tokens"],
+                    "has_results": _has_results,
+                    "stream": True,
+                },
+            )
+
             query_log = QueryLog(
                 question=question,
                 answer=stream_log["answer"],
                 user_id=current_user.email,
                 user_role=current_user.role,
                 sources_used=stream_log["citations_count"],
-                latency_ms=latency_ms,
+                latency_ms=total_ms,
                 token_count=stream_log["tokens"] if stream_log["tokens"] > 0 else None,
                 found_answer=bool(stream_log["answer"].strip()),
             )
@@ -509,7 +602,7 @@ async def ask_question_stream(
             log_dict["timestamp"] = log_dict["timestamp"].isoformat()
             await database.query_logs.insert_one(log_dict)
         except Exception as exc:
-            logger.warning("query log failed: %s", exc)
+            logger.warning("query_log_failed", extra={"error": str(exc)})
 
     background_tasks.add_task(_persist)
 
@@ -787,6 +880,107 @@ async def health_check(database: AsyncIOMotorDatabase = Depends(get_db)):
     except Exception as e:
         return {"status": "unhealthy", "error": str(e)}
 
+
+# ─── Prometheus Metrics endpoint ──────────────────────────────────────────────
+
+async def _build_mongo_metrics(database: AsyncIOMotorDatabase) -> str:
+    """
+    Query MongoDB for job/document statistics and format as Prometheus text.
+
+    Called at scrape time (~15-60s intervals).  Results include:
+      - ingestion job counts by status + input_type
+      - average completed job duration (when timing data is available)
+      - document counts per course
+      - total query log count + not-found count
+    """
+    lines: list[str] = []
+    try:
+        # ── Ingestion job counts ───────────────────────────────────────────
+        pipeline = [
+            {"$group": {
+                "_id": {"status": "$status", "input_type": "$input_type"},
+                "count": {"$sum": 1},
+            }}
+        ]
+        job_stats = await database.ingestion_jobs.aggregate(pipeline).to_list(100)
+        lines.append("# HELP classrag_ingestion_jobs_total Ingestion jobs by status and input_type")
+        lines.append("# TYPE classrag_ingestion_jobs_total gauge")
+        for s in job_stats:
+            st = s["_id"].get("status", "unknown")
+            it = s["_id"].get("input_type", "unknown")
+            lines.append(f'classrag_ingestion_jobs_total{{status="{st}",input_type="{it}"}} {s["count"]}')
+
+        # ── Average job duration (completed jobs with timing data) ─────────
+        dur_pipeline = [
+            {"$match": {"status": "completed", "duration_ms": {"$exists": True, "$gt": 0}}},
+            {"$group": {
+                "_id": "$input_type",
+                "avg_duration_ms": {"$avg": "$duration_ms"},
+                "p95_approx": {"$max": "$duration_ms"},
+            }}
+        ]
+        dur_stats = await database.ingestion_jobs.aggregate(dur_pipeline).to_list(20)
+        if dur_stats:
+            lines.append("# HELP classrag_ingestion_job_avg_duration_ms Average ingestion job duration in ms")
+            lines.append("# TYPE classrag_ingestion_job_avg_duration_ms gauge")
+            for s in dur_stats:
+                it = s["_id"] or "unknown"
+                lines.append(
+                    f'classrag_ingestion_job_avg_duration_ms{{input_type="{it}"}} {round(s["avg_duration_ms"], 2)}'
+                )
+
+        # ── Document counts per course ─────────────────────────────────────
+        doc_pipeline = [{"$group": {"_id": "$course_id", "count": {"$sum": 1}}}]
+        doc_stats = await database.documents.aggregate(doc_pipeline).to_list(200)
+        lines.append("# HELP classrag_documents_per_course Number of documents per course")
+        lines.append("# TYPE classrag_documents_per_course gauge")
+        for s in doc_stats:
+            cid = s["_id"] or "no_course"
+            lines.append(f'classrag_documents_per_course{{course_id="{cid}"}} {s["count"]}')
+
+        # ── Query log stats ────────────────────────────────────────────────
+        total_q = await database.query_logs.count_documents({})
+        not_found_q = await database.query_logs.count_documents({"found_answer": False})
+        lines.append("# HELP classrag_query_logs_total Total queries logged in MongoDB")
+        lines.append("# TYPE classrag_query_logs_total gauge")
+        lines.append(f"classrag_query_logs_total {total_q}")
+        lines.append("# HELP classrag_query_not_found_total Queries where retrieval found no answer")
+        lines.append("# TYPE classrag_query_not_found_total gauge")
+        lines.append(f"classrag_query_not_found_total {not_found_q}")
+
+    except Exception as exc:
+        logger.warning("metrics_mongo_query_failed", extra={"error": str(exc)})
+        lines.append("# classrag MongoDB metrics temporarily unavailable")
+
+    return "\n".join(lines) + "\n"
+
+
+@api_router.get("/metrics")
+async def prometheus_metrics(database: AsyncIOMotorDatabase = Depends(get_db)):
+    """
+    Prometheus-compatible metrics scrape endpoint.
+
+    Returns in-process metrics (HTTP, rate-limits, RAG latency) plus
+    MongoDB-derived metrics (ingestion job counts/durations, document counts).
+
+    Scrape config example::
+
+        scrape_configs:
+          - job_name: classrag
+            static_configs:
+              - targets: ['<your-backend-host>/api/metrics']
+            metrics_path: /api/metrics
+    """
+    from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
+
+    in_process = generate_latest().decode("utf-8")
+    mongo_section = await _build_mongo_metrics(database)
+
+    return Response(
+        content=in_process + "\n" + mongo_section,
+        media_type=CONTENT_TYPE_LATEST,
+    )
+
 # Include the router in the main app
 app.include_router(api_router)
 
@@ -797,6 +991,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Request tracing middleware — outermost layer (added last, runs first)
+# Assigns X-Request-ID, records HTTP metrics, emits structured access logs.
+app.add_middleware(RequestTracingMiddleware)
 
 @app.on_event("shutdown")
 async def shutdown_db_client():

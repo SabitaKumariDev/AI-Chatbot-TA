@@ -200,6 +200,11 @@ def ip_rate_limit(endpoint_class: str):
             endpoint_class, identifier, limit, window
         )
         if not allowed:
+            try:
+                from observability.metrics import rate_limit_hits_total
+                rate_limit_hits_total.labels(endpoint_class=endpoint_class, scope="ip").inc()
+            except Exception:
+                pass
             raise HTTPException(
                 status_code=429,
                 detail={
@@ -238,6 +243,11 @@ def user_rate_limit(endpoint_class: str):
             endpoint_class, identifier, limit, window
         )
         if not allowed:
+            try:
+                from observability.metrics import rate_limit_hits_total
+                rate_limit_hits_total.labels(endpoint_class=endpoint_class, scope="user").inc()
+            except Exception:
+                pass
             raise HTTPException(
                 status_code=429,
                 detail={

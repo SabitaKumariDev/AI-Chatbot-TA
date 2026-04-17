@@ -1,0 +1,84 @@
+{
+  "summary": "P2 Observability sprint: All 30 new test_observability.py tests PASS. Regression for sprint3 (20/20) also PASS. Pipeline/Isolation/Rate-Limit tests have infrastructure failures (Redis FATAL - not installed) unrelated to the P2 observability changes. The observability implementation is correct and complete.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "issue": "INFRASTRUCTURE (NOT a code bug): Redis binary not installed ('/usr/bin/redis-server' missing). Affects test_pipeline.py (5 tests), test_isolation.py (8 tests), test_rate_limits.py (13 tests). All require Redis for Celery result backend or direct bucket manipulation. These were passing in iteration_7 when Redis was available.",
+        "priority": "INFRASTRUCTURE"
+      },
+      {
+        "issue": "test_sprint3.py uses REACT_APP_BACKEND_URL env var with empty default - must be run with REACT_APP_BACKEND_URL=http://localhost:8001 set explicitly (frontend .env not auto-sourced by pytest). Can be fixed in conftest.py by loading frontend .env.",
+        "endpoint": "test_sprint3.py BASE_URL",
+        "priority": "LOW"
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "observability_p2_results": {
+    "TestJsonFormatter": "7/7 PASS - valid JSON, required fields, level value, extra fields, ISO-8601 timestamp, exception info, request_id from contextvars",
+    "TestContextVars": "3/3 PASS - default empty string, set/get, UUID format",
+    "TestRequestTracing": "5/5 PASS - response has X-Request-ID, UUID format, custom ID propagated, unique IDs per request, authenticated endpoint has ID",
+    "TestMetricsEndpoint": "12/12 PASS - HTTP 200, text/plain content-type, http_requests counter, rag_queries counter, rate_limit counter, retrieval histogram, generation histogram, ingestion section, HELP+TYPE lines, numeric values, increments after requests, MongoDB-derived metrics",
+    "TestPathNormalisation": "3/3 PASS - UUID replaced, static paths unchanged, conversations path normalised",
+    "total": "30/30 PASS"
+  },
+  "regression_results": {
+    "test_sprint3": "20/20 PASS (run with REACT_APP_BACKEND_URL=http://localhost:8001)",
+    "test_pipeline": "6/11 PASS - 5 FAIL due to Redis/Celery unavailable (upload endpoints return 500 'Retry limit exceeded while trying to reconnect to the Celery result store backend')",
+    "test_isolation": "3/10 PASS - 7 FAIL/ERROR due to Redis/Celery unavailable (same root cause)",
+    "test_rate_limits": "6/18 PASS - 12 FAIL due to Redis unavailable (prefill_bucket() fails with ConnectionError; rate limiter in fail-open mode can't block requests)"
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_observability.py",
+    "/app/test_reports/pytest/pytest_observability.xml",
+    "/app/test_reports/pytest/pytest_regression_p2.xml"
+  ],
+  "action_items": [
+    "INFRASTRUCTURE: Redis binary is not installed ('/usr/bin/redis-server' missing per supervisorctl). Tests that require Redis fail. Previous iteration (7) passed when Redis was available. Not a P2 observability regression.",
+    "MINOR: Add loading of frontend/.env in conftest.py to auto-set REACT_APP_BACKEND_URL for test_sprint3.py. Without it, BASE_URL defaults to '' and all requests fail with MissingSchema. Workaround: run pytest with REACT_APP_BACKEND_URL=http://localhost:8001."
+  ],
+  "critical_code_review_comments": [
+    "observability/middleware.py: Pure-ASGI implementation is correct and does NOT break SSE streaming (avoids BaseHTTPMiddleware body-buffer issue). CORS middleware + RequestTracingMiddleware order is correct (tracing added last = outermost layer).",
+    "observability/logging_config.py: JsonFormatter correctly excludes _SKIP_KEYS and injects request_id from contextvars. clean implementation.",
+    "server.py /api/metrics endpoint: Correctly uses generate_latest() for in-process metrics + async MongoDB aggregation. Does NOT self-instrument the /metrics endpoint (if endpoint != '/api/metrics' guard in middleware). Content-type uses prometheus_client.CONTENT_TYPE_LATEST correctly.",
+    "observability/metrics.py: All label cardinality is low (no emails/UUIDs as label values). Boolean flags as 'true'/'false' strings is correct Prometheus practice.",
+    "rate_limiter.py: rate_limit_hits_total counter uses try/except import to avoid circular imports at module load. Minor: this lazy import runs on every 429 hit; could be moved to module level after confirming no circular import.",
+    "tasks/ingestion.py: stage_times_ms and duration_ms correctly stored in job document. request_id correctly read from job document for Celery task correlation."
+  ],
+  "updated_files": [],
+  "success_rate": {
+    "observability_p2": "100% (30/30)",
+    "sprint3_regression": "100% (20/20)",
+    "pipeline_regression": "54% (6/11) - infrastructure failures only",
+    "isolation_regression": "30% (3/10) - infrastructure failures only",
+    "rate_limits_regression": "33% (6/18) - infrastructure failures only",
+    "overall_non_redis_tests": "100% of non-Redis-dependent tests pass"
+  },
+  "test_credentials": {
+    "professor": "professor@classroom.edu / ProfPass123!",
+    "student": "testuser@classrag.io / Test1234!",
+    "professor_code": "classroom-rag-prof-2026"
+  },
+  "seed_data_creation": "None created in this test run",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "P2 Observability fully tested - 30/30 new tests pass. Sprint3 regression 20/20. Infrastructure failures (Redis/Celery) affect test_pipeline, test_isolation, test_rate_limits but are NOT caused by P2 observability changes. Redis binary is FATAL (not installed). Run tests with: cd /app/backend && REACT_APP_BACKEND_URL=http://localhost:8001 python -m pytest tests/test_observability.py tests/test_sprint3.py -v. test_pipeline/rate_limits/isolation tests need Redis to be available. Key observability endpoints: GET /api/metrics (no auth needed), X-Request-ID in all response headers, JSON structured logs.",
+  "rca_of_issues": {
+    "redis_not_available": {
+      "bug": "test_pipeline, test_isolation, test_rate_limits failing with ConnectionError or 'Retry limit exceeded while trying to reconnect to the Celery result store backend'",
+      "root_cause": "Redis binary is not installed at /usr/bin/redis-server. Supervisor shows 'redis FATAL can't find command /usr/bin/redis-server'. Without Redis: (1) Celery result backend unreachable → all /ingest/upload and /ingest/web endpoints return 500, (2) Rate limiter is fail-open (can't block requests), (3) prefill_bucket() in test_rate_limits.py raises ConnectionError",
+      "impact": "20 test_pipeline/isolation/rate_limits tests fail. P2 observability tests are UNAFFECTED.",
+      "mitigation": "Install Redis or provide a mock Redis for the test environment. The production code is correct - fail-open is the right behavior for rate limiting."
+    },
+    "test_sprint3_missing_env": {
+      "bug": "test_sprint3.py fails with MissingSchema when REACT_APP_BACKEND_URL not in environment",
+      "root_cause": "test_sprint3.py uses os.environ.get('REACT_APP_BACKEND_URL', '') with empty default. frontend/.env is not sourced by pytest. When the shell env lacks this var, BASE_URL='', causing '/api/health' → MissingSchema.",
+      "fix": "Add to conftest.py: from dotenv import load_dotenv; load_dotenv(ROOT_DIR.parent / 'frontend/.env') or add REACT_APP_BACKEND_URL to backend/.env (test only). Workaround: run with REACT_APP_BACKEND_URL=http://localhost:8001"
+    }
+  }
+}
