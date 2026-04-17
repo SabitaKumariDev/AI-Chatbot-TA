@@ -1,0 +1,179 @@
+name: ClassroomRAG Quality Gate
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - 'backend/rag/**'
+      - 'backend/eval/**'
+      - 'backend/server.py'
+      - 'backend/tasks/**'
+      - '.github/workflows/eval-quality-gate.yml'
+  push:
+    branches: [main, develop]
+    paths:
+      - 'backend/rag/**'
+      - 'backend/eval/**'
+      - 'backend/server.py'
+      - 'backend/tasks/**'
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: 'Baseline to compare against (default: v1_retrieval_only)'
+        required: false
+        default: 'v1_retrieval_only'
+
+jobs:
+  eval-quality-gate:
+    name: Retrieval Quality Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      mongodb:
+        image: mongo:7.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.runCommand({ping: 1})'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      MONGO_URL: mongodb://localhost:27017
+      DB_NAME: classroom_rag_ci
+      REDIS_URL: redis://localhost:6379/0
+      CHROMA_PERSIST_DIR: /tmp/chroma_ci
+      CHUNK_SIZE: 400
+      CHUNK_OVERLAP: 50
+      K_RESULTS: 5
+      EMBED_MODEL: sentence-transformers/all-MiniLM-L6-v2
+      LLM_PROVIDER: openai
+      OPENAI_MODEL: gpt-4o-mini
+      JWT_SECRET_KEY: ci-test-secret-key-do-not-use-in-production
+      PROFESSOR_CODE: PROF123CI
+      PROFESSOR_EMAIL: professor@classroom.edu
+      PROFESSOR_PASSWORD: CITestPass123!
+      PROFESSOR_NAME: CI Professor
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Create necessary directories
+        run: |
+          mkdir -p /tmp/chroma_ci
+          mkdir -p backend/eval/reports
+
+      - name: Seed evaluation fixture data
+        working-directory: backend
+        run: |
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "📦 Seeding evaluation fixture data..."
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          python -m eval.cli seed --email $PROFESSOR_EMAIL
+        env:
+          EMERGENT_LLM_KEY: ${{ secrets.EMERGENT_LLM_KEY || 'mock-key-for-ci' }}
+
+      - name: Run retrieval-only evaluation
+        working-directory: backend
+        run: |
+          echo ""
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "🔍 Running retrieval-only evaluation..."
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          python -m eval.cli retrieval \
+            --k 5 \
+            --baseline ${{ github.event.inputs.baseline || 'v1_retrieval_only' }} \
+            --report-dir eval/reports \
+            --log-level INFO
+        env:
+          EMERGENT_LLM_KEY: ${{ secrets.EMERGENT_LLM_KEY || 'mock-key-for-ci' }}
+
+      - name: Upload evaluation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-reports
+          path: backend/eval/reports/eval_*.json
+          retention-days: 30
+
+      - name: Upload evaluation markdown
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-markdown
+          path: backend/eval/reports/eval_*.md
+          retention-days: 30
+
+      - name: Comment PR with results (on failure)
+        if: failure() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            
+            // Find the latest report
+            const reportsDir = 'backend/eval/reports';
+            const files = fs.readdirSync(reportsDir)
+              .filter(f => f.startsWith('eval_') && f.endsWith('.md'))
+              .sort()
+              .reverse();
+            
+            if (files.length === 0) {
+              console.log('No report found');
+              return;
+            }
+            
+            const reportPath = path.join(reportsDir, files[0]);
+            const reportContent = fs.readFileSync(reportPath, 'utf8');
+            
+            // Extract summary section
+            const summaryMatch = reportContent.match(/## Summary[\s\S]*?(?=##|$)/);
+            const summary = summaryMatch ? summaryMatch[0] : 'No summary available';
+            
+            const comment = `## ⚠️ Quality Gate Failed
+            
+            The retrieval evaluation detected a regression against baseline \`${{ github.event.inputs.baseline || 'v1_retrieval_only' }}\`.
+            
+            ${summary}
+            
+            **Full report available in workflow artifacts.**
+            
+            ### Next Steps
+            1. Review the regression details above
+            2. Download full reports from workflow artifacts
+            3. Run locally: \`cd backend && python -m eval.cli retrieval --baseline ${{ github.event.inputs.baseline || 'v1_retrieval_only' }}\`
+            4. If intentional, update baseline: \`python -m eval.cli baseline save --report <path> --name v1_retrieval_only\`
+            `;
+            
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });

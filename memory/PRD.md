@@ -209,9 +209,35 @@ REDIS_URL, CELERY_BROKER_URL, CELERY_RESULT_BACKEND
 - New files: `docker-compose.prod.yml`, `.env.prod.example`, `prometheus.yml`, `Dockerfile.backend`, `Dockerfile.frontend`, `Dockerfile.celery`, `scripts/deploy.sh`, `scripts/restart.sh`, `scripts/logs.sh`, `scripts/health-check.sh`, `scripts/backup.sh`, `scripts/restore.sh`, `DEPLOYMENT_PRODUCTION.md`, `scripts/README.md`, `VALIDATION.md`
 - Updated files: `server.py` (enhanced health endpoints), `DEPLOYMENT.md` (added production reference)
 
+### v1.1.0 — P5 CI Quality Gate (Jan 2026)
+- **Automated regression testing**: GitHub Actions workflow runs retrieval evaluation on every RAG code change
+- **Baseline comparison**: Compares current run against `v1_retrieval_only` baseline (MRR=1.0, Hit@5=1.0)
+- **Non-zero exit code**: CLI exits with code 1 if regression exceeds thresholds (fails CI build)
+- **Configurable thresholds** (`backend/eval/ci_config.yml`):
+  - MRR, Hit@K, source recall: 5% drop tolerance
+  - Isolation: 2% drop tolerance (CRITICAL)
+  - No-answer accuracy: 10% drop tolerance (noisier metric)
+- **Fast execution**: ~2-3 minutes per run (retrieval-only, no LLM calls)
+- **Deterministic**: Seeded dataset + fixture documents ensure consistent results
+- **CI artifacts**: JSON and Markdown reports uploaded with 30-day retention
+- **PR comments**: Auto-posts regression summary to pull requests on failure
+- **Local testing**: Developers can run `python -m eval.cli retrieval --baseline v1_retrieval_only` before pushing
+- **Baseline updates**: CLI command to save new baseline after intentional improvements
+- **Workflow triggers**:
+  - Pull requests affecting `backend/rag/`, `backend/eval/`, `backend/tasks/`
+  - Pushes to `main` and `develop` branches
+  - Manual workflow dispatch with custom baseline selection
+- **Documentation**:
+  - `CI_QUALITY_GATE.md` — Complete CI integration guide (setup, usage, troubleshooting)
+  - `CI_QUICK_START.md` — Developer quick reference (run locally, fix regressions, update baseline)
+  - `backend/eval/ci_config.yml` — Configuration reference with threshold documentation
+- New files: `.github/workflows/eval-quality-gate.yml`, `CI_QUALITY_GATE.md`, `CI_QUICK_START.md`, `backend/eval/ci_config.yml`
+- Updated files: `eval/cli.py` (added exit code on regression), `memory/PRD.md` (P5 complete)
+
 - [x] Observability (Prometheus + structured JSON logging) ✅
 - [x] Evaluation harness (golden test dataset, MRR/Hit@K metrics) ✅
 - [x] Cloud deployment guide (docker-compose.prod.yml, runbooks, operational scripts) ✅
+- [x] CI quality gate (GitHub Actions, automated regression testing) ✅
 - [ ] PDF viewer with highlights
 
 ## Refactoring Backlog

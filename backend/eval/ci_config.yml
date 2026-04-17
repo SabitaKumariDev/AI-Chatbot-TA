@@ -1,0 +1,63 @@
+# ClassroomRAG CI Quality Gate Configuration
+# ===========================================
+# 
+# This file defines regression thresholds for the automated quality gate.
+# The CI pipeline runs retrieval-only evaluation and compares against the
+# baseline. If any metric drops beyond its threshold, the CI fails.
+#
+# Thresholds are expressed as absolute drops (not percentages).
+# Example: mrr threshold of 0.05 means MRR must not drop by more than 0.05 (5%).
+
+# Default baseline for CI
+# Change this when you intentionally update the quality bar
+baseline_name: v1_retrieval_only
+
+# Regression thresholds (absolute drop tolerance)
+thresholds:
+  # Retrieval metrics (higher is better)
+  mrr: 0.05                    # Mean Reciprocal Rank
+  hit_1: 0.05                  # Precision@1
+  hit_5: 0.05                  # Precision@5
+  source_recall: 0.05          # Fraction of expected sources retrieved
+  
+  # Answer quality metrics (higher is better)
+  keyword_coverage: 0.05       # Fraction of expected keywords in answer
+  no_answer_accuracy: 0.10     # Correct "not found" responses (more variance allowed)
+  
+  # Overall quality (higher is better)
+  overall_pass_rate: 0.05      # Fraction of examples passing all checks
+  
+  # Multi-tenant isolation (CRITICAL - near-perfect required)
+  isolation_pass_rate: 0.02    # No cross-course leakage tolerance
+
+# Evaluation configuration
+eval_config:
+  k: 5                          # Top-K for retrieval
+  retrieval_only: true          # Skip LLM generation (faster, deterministic)
+  dataset: golden_dataset.json  # Path relative to backend/eval/data/
+
+# CI behavior
+ci:
+  fail_on_regression: true      # Exit with non-zero code if regression detected
+  upload_reports: true          # Upload JSON and Markdown reports as artifacts
+  comment_on_pr: true           # Post regression summary to PR (if applicable)
+
+# Notes:
+# ------
+# 1. To update the baseline after intentional quality improvements:
+#    cd backend
+#    python -m eval.cli retrieval --k 5
+#    python -m eval.cli baseline save --report eval/reports/eval_<run_id>.json --name v1_retrieval_only
+#
+# 2. To run locally before pushing:
+#    cd backend
+#    python -m eval.cli retrieval --baseline v1_retrieval_only
+#
+# 3. To test CI behavior locally:
+#    docker-compose -f docker-compose.ci.yml up --abort-on-container-exit
+#
+# 4. Thresholds should be:
+#    - Strict enough to catch real regressions
+#    - Loose enough to avoid flaky failures
+#    - Tighter for critical metrics (isolation, MRR)
+#    - Looser for noisy metrics (keyword_coverage, no_answer_accuracy)

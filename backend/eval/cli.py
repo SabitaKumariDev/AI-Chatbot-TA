@@ -118,6 +118,7 @@ async def _async_run(args, retrieval_only: bool) -> None:
     )
 
     # Compare against baseline if specified
+    has_regression = False
     if getattr(args, "baseline", None):
         from eval.regression import compare_against_baseline, load_baseline
         from_path = getattr(args, "baseline_path", False)
@@ -127,6 +128,7 @@ async def _async_run(args, retrieval_only: bool) -> None:
             from_path=from_path,
         )
         report["regression"] = comparison
+        has_regression = comparison.get("has_regression", False)
         print(f"\nRegression: {comparison['summary']}")
 
     reports_dir = getattr(args, "report_dir", DEFAULT_REPORTS_DIR)
@@ -151,6 +153,11 @@ async def _async_run(args, retrieval_only: bool) -> None:
     print(f"\nReports:")
     print(f"  JSON: {json_path}")
     print(f"  MD:   {md_path}")
+
+    # Exit with non-zero code if regression detected (for CI gates)
+    if has_regression:
+        print("\n⚠️  REGRESSION DETECTED — Exiting with code 1")
+        sys.exit(1)
 
 
 def cmd_compare(args) -> None:
