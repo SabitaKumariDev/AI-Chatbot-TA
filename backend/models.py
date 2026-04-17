@@ -54,6 +54,15 @@ class Course(BaseModel):
     instructor_id: str  # user email
     created_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
 
+class Enrollment(BaseModel):
+    """Represents a student's enrollment in a course."""
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    student_email: str
+    course_id: str
+    enrolled_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    enrolled_by: str  # professor email who enrolled the student
+
 class IngestionJob(BaseModel):
     """Tracks the lifecycle of an async ingestion job."""
     model_config = ConfigDict(extra="ignore")

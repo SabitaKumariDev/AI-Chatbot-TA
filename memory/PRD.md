@@ -1,7 +1,7 @@
 # ClassroomRAG - Product Requirements Document
 
-**Version**: 7.0 (P4 Cloud Deployment Complete)
-**Last Updated**: January 2026
+**Version**: 8.0 (P7 Student Enrollment Complete)
+**Last Updated**: April 2026
 
 ---
 
@@ -35,6 +35,7 @@ Use OpenAI GPT integration (not local Ollama). Work in-place iteratively.
 - `users`: {id, email, full_name, role, hashed_password, created_at}
 - `workspaces`: {id, name, description, owner_id, created_at}
 - `courses`: {id, name, code, description, workspace_id, instructor_id, created_at}
+- `enrollments`: {id, student_email, course_id, enrolled_at, enrolled_by} **NEW**
 - `conversations`: {id, user_id, title, course_id, message_count, created_at, updated_at}
 - `messages`: {id, conversation_id, role, content, citations, tokens_used, created_at}
 - `documents`: {id, filename, source_type, total_chunks, uploaded_by, course_id, status, uploaded_at}
@@ -126,6 +127,10 @@ Use OpenAI GPT integration (not local Ollama). Work in-place iteratively.
 ### Multi-Tenant
 - `POST/GET /api/workspaces`
 - `POST/GET/DELETE /api/courses`
+- `POST /api/courses/{course_id}/enroll` — Professor enrolls student (NEW)
+- `DELETE /api/courses/{course_id}/enroll/{student_email}` — Professor removes student (NEW)
+- `GET /api/courses/{course_id}/students` — List enrolled students (NEW)
+- `GET /api/students` — List all students for enrollment UI (NEW)
 - `GET /api/conversations`, `GET /api/conversations/{id}/messages`, `DELETE /api/conversations/{id}`
 
 ### Admin (professor only)
@@ -264,7 +269,51 @@ REDIS_URL, CELERY_BROKER_URL, CELERY_RESULT_BACKEND
 - [x] Cloud deployment guide (docker-compose.prod.yml, runbooks, operational scripts) ✅
 - [x] CI quality gate (GitHub Actions, automated regression testing) ✅
 - [x] Retrieval quality upgrades (reranking, query expansion, weighted fusion, enhanced citations) ✅
-- [ ] PDF viewer with highlights
+- [x] Student enrollment & course access control (P7) ✅
+- [ ] PDF viewer with highlights (P1)
+
+## v1.3.0 — P7 Student Enrollment & Course Access Control (April 2026)
+- **Enrollment model**: New `enrollments` MongoDB collection linking students to courses
+- **API endpoints**:
+  - `POST /api/courses/{course_id}/enroll` — Professor enrolls a student in a course
+  - `DELETE /api/courses/{course_id}/enroll/{student_email}` — Professor removes a student from a course
+  - `GET /api/courses/{course_id}/students` — List all students enrolled in a course (with details)
+  - `GET /api/students` — List all students in the system (for enrollment dropdown)
+- **Access control enforcement**:
+  - Students: Only see enrolled courses in `GET /api/courses` (database-level filtering)
+  - Students: Can only query enrolled courses via `POST /api/ask` (403 for non-enrolled)
+  - Students: Cannot upload documents to any course (403 for ingestion endpoints)
+  - Professors: Can only manage enrollments for their own courses (403 for cross-professor access)
+- **Retrieval safety**: ChromaDB queries rejected with 403 if student is not enrolled in the course
+- **Ingestion safety**: Students cannot use `POST /api/ingest/upload` or `POST /api/ingest/web` for any course
+- **Cascade delete**: Deleting a course also deletes all its enrollments
+- **Frontend UI** (`App.js` Admin tab):
+  - Each course has a "Manage Enrollment" button
+  - Expandable enrollment panel with:
+    - Email input field to enroll a student
+    - List of enrolled students with names, emails, and remove buttons
+    - Student count badge
+    - Scrollable list (max height constraint)
+  - Success/error toasts for enrollment actions
+- **Migration script** (`migrate_enrollments.py`):
+  - One-time script to auto-enroll all existing students in all existing courses
+  - Interactive with confirmation prompt
+  - Safe: checks for duplicates before inserting
+- **Testing**:
+  - 14 new automated tests in `tests/test_enrollment.py`:
+    - Enrollment CRUD operations (enroll, unenroll, list, duplicates, nonexistent users)
+    - Access control enforcement (course listing, query restriction, upload restriction)
+    - Professor isolation (cannot manage other professor's courses)
+    - Data persistence (cascade delete verification)
+  - Manual verification via curl (student enrollment flow, access control, upload restrictions)
+- **Security guarantees**:
+  - Database-level filtering (no client-side-only access control)
+  - Fail-safe: students cannot access non-enrolled courses even if course_id is passed manually
+  - Professor isolation: Prof A cannot enroll students into Prof B's courses
+  - No data leakage: course listing and retrieval results are fully isolated
+- New files: `backend/migrate_enrollments.py`, `backend/tests/test_enrollment.py`, `ENROLLMENT_IMPLEMENTATION.md`
+- Updated files: `backend/models.py` (+Enrollment model), `backend/server.py` (+5 endpoints, updated access control in 6 endpoints), `frontend/src/App.js` (+enrollment management UI)
+- Documentation: `ENROLLMENT_IMPLEMENTATION.md` — Complete implementation guide with API reference, testing results, migration strategy, deployment notes, and rollback plan
 
 ## Refactoring Backlog
 - [ ] Split `server.py` into modular routes (auth, ingest, query, admin, courses, conversations, jobs)

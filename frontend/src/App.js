@@ -26,6 +26,11 @@ function App() {
   // Courses / Workspaces
   const [courses, setCourses] = useState([]);
   const [selectedCourseId, setSelectedCourseId] = useState('');
+  // Enrollment management
+  const [enrollments, setEnrollments] = useState({});  // course_id -> students array
+  const [allStudents, setAllStudents] = useState([]);
+  const [selectedCourseForEnrollment, setSelectedCourseForEnrollment] = useState(null);
+  const [enrollmentEmail, setEnrollmentEmail] = useState('');
   // Professor registration toggle
   const [isProfessorReg, setIsProfessorReg] = useState(false);
   // Course creation form
@@ -603,6 +608,86 @@ function App() {
     setMessages([]);
   };
 
+  // ─── Enrollment management functions ───────────────────────────────────────
+
+  const loadAllStudents = async () => {
+    try {
+      const response = await authFetch(`${API_URL}/students`);
+      const result = await response.json();
+      setAllStudents(result.students || []);
+    } catch (error) {
+      if (error.message !== 'Session expired') console.error('Error loading students:', error);
+    }
+  };
+
+  const loadCourseStudents = async (courseId) => {
+    try {
+      const response = await authFetch(`${API_URL}/courses/${courseId}/students`);
+      const result = await response.json();
+      setEnrollments(prev => ({ ...prev, [courseId]: result.students || [] }));
+      return result.students || [];
+    } catch (error) {
+      if (error.message !== 'Session expired') {
+        toast.error('Error loading enrolled students');
+      }
+      return [];
+    }
+  };
+
+  const handleEnrollStudent = async (courseId) => {
+    if (!enrollmentEmail.trim()) {
+      toast.error('Please enter a student email');
+      return;
+    }
+    const formData = new URLSearchParams();
+    formData.append('student_email', enrollmentEmail.trim());
+    try {
+      const response = await authFetch(`${API_URL}/courses/${courseId}/enroll`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: formData.toString(),
+      });
+      const result = await response.json();
+      if (response.ok) {
+        toast.success(result.message);
+        setEnrollmentEmail('');
+        await loadCourseStudents(courseId);
+      } else {
+        toast.error(result.detail || 'Enrollment failed');
+      }
+    } catch (error) {
+      if (error.message !== 'Session expired') toast.error('Error: ' + error.message);
+    }
+  };
+
+  const handleUnenrollStudent = async (courseId, studentEmail) => {
+    if (!window.confirm(`Remove ${studentEmail} from this course?`)) return;
+    try {
+      const response = await authFetch(`${API_URL}/courses/${courseId}/enroll/${studentEmail}`, {
+        method: 'DELETE',
+      });
+      const result = await response.json();
+      if (response.ok) {
+        toast.success(result.message);
+        await loadCourseStudents(courseId);
+      } else {
+        toast.error(result.detail || 'Unenrollment failed');
+      }
+    } catch (error) {
+      if (error.message !== 'Session expired') toast.error('Error: ' + error.message);
+    }
+  };
+
+  const toggleEnrollmentPanel = async (course) => {
+    if (selectedCourseForEnrollment?.id === course.id) {
+      setSelectedCourseForEnrollment(null);
+    } else {
+      setSelectedCourseForEnrollment(course);
+      await loadCourseStudents(course.id);
+      if (allStudents.length === 0) await loadAllStudents();
+    }
+  };
+
   if (!user) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-purple-50 flex items-center justify-center p-4">
@@ -1114,12 +1199,83 @@ function App() {
                     ) : (
                       <div className="space-y-2">
                         {courses.map((c, i) => (
-                          <div key={c.id} className="flex items-center justify-between p-2 border rounded-md text-sm" data-testid={`course-item-${i}`}>
-                            <div>
-                              <span className="font-medium text-gray-800">{c.name}</span>
-                              <span className="ml-2 px-1.5 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">{c.code}</span>
-                              {c.description && <p className="text-xs text-gray-400 mt-0.5">{c.description}</p>}
+                          <div key={c.id} className="border rounded-md" data-testid={`course-item-${i}`}>
+                            <div className="flex items-center justify-between p-3">
+                              <div className="flex-1">
+                                <span className="font-medium text-gray-800">{c.name}</span>
+                                <span className="ml-2 px-1.5 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">{c.code}</span>
+                                {c.description && <p className="text-xs text-gray-400 mt-0.5">{c.description}</p>}
+                              </div>
+                              <Button 
+                                variant="outline" 
+                                size="sm"
+                                onClick={() => toggleEnrollmentPanel(c)}
+                                data-testid={`manage-enrollment-${i}`}
+                              >
+                                {selectedCourseForEnrollment?.id === c.id ? 'Hide' : 'Manage'} Enrollment
+                              </Button>
                             </div>
+                            
+                            {/* Enrollment Panel */}
+                            {selectedCourseForEnrollment?.id === c.id && (
+                              <div className="border-t p-3 bg-gray-50 space-y-3">
+                                {/* Add Student Form */}
+                                <div>
+                                  <Label className="text-sm font-medium mb-2">Enroll Student</Label>
+                                  <div className="flex gap-2">
+                                    <Input
+                                      type="email"
+                                      placeholder="student@email.com"
+                                      value={enrollmentEmail}
+                                      onChange={(e) => setEnrollmentEmail(e.target.value)}
+                                      className="flex-1"
+                                      data-testid="enrollment-email-input"
+                                    />
+                                    <Button 
+                                      onClick={() => handleEnrollStudent(c.id)}
+                                      size="sm"
+                                      data-testid="enroll-student-btn"
+                                    >
+                                      <Plus className="w-4 h-4 mr-1" /> Enroll
+                                    </Button>
+                                  </div>
+                                </div>
+
+                                {/* Enrolled Students List */}
+                                <div>
+                                  <Label className="text-sm font-medium mb-2">
+                                    Enrolled Students ({enrollments[c.id]?.length || 0})
+                                  </Label>
+                                  {(!enrollments[c.id] || enrollments[c.id].length === 0) ? (
+                                    <p className="text-xs text-gray-400">No students enrolled yet</p>
+                                  ) : (
+                                    <div className="space-y-1 max-h-48 overflow-y-auto">
+                                      {enrollments[c.id].map((student, idx) => (
+                                        <div 
+                                          key={student.email} 
+                                          className="flex items-center justify-between p-2 bg-white border rounded text-sm"
+                                          data-testid={`enrolled-student-${idx}`}
+                                        >
+                                          <div>
+                                            <div className="font-medium">{student.full_name}</div>
+                                            <div className="text-xs text-gray-500">{student.email}</div>
+                                          </div>
+                                          <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => handleUnenrollStudent(c.id, student.email)}
+                                            className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                                            data-testid={`unenroll-student-${idx}`}
+                                          >
+                                            <Trash2 className="w-3 h-3" />
+                                          </Button>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>

@@ -33,7 +33,7 @@ from models import (
     User, UserCreate, RegisterRequest, UserLogin, Token,
     Document, QueryRequest, QueryResponse,
     QueryLog, UsageStats, Course, Workspace, Conversation, ConversationMessage,
-    IngestionJob,
+    IngestionJob, Enrollment,
 )
 
 # Import auth
@@ -149,18 +149,35 @@ async def _get_course_with_access_check(
     """
     Fetch the course document and verify the user may access it.
     - Professors: only courses where instructor_id == user.email
-    - Students: any course (enrollment system TBD)
+    - Students: only enrolled courses
     Raises 403 if the course doesn't exist or access is denied.
     """
-    query: dict = {"id": course_id}
-    if user.role == "professor":
-        query["instructor_id"] = user.email
-    course = await database.courses.find_one(query, {"_id": 0})
+    course = await database.courses.find_one({"id": course_id}, {"_id": 0})
     if not course:
         raise HTTPException(
-            status_code=403,
-            detail="Course not found or you do not have access to this course",
+            status_code=404,
+            detail="Course not found",
         )
+    
+    if user.role == "professor":
+        # Professor can only access their own courses
+        if course["instructor_id"] != user.email:
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have access to this course",
+            )
+    elif user.role == "student":
+        # Student must be enrolled in the course
+        enrollment = await database.enrollments.find_one({
+            "student_email": user.email,
+            "course_id": course_id
+        })
+        if not enrollment:
+            raise HTTPException(
+                status_code=403,
+                detail="You are not enrolled in this course",
+            )
+    
     return course
 
 
@@ -175,6 +192,7 @@ async def upload_document(
     """
     Enqueue an async ingestion job for an uploaded file.
     Returns immediately with job_id and status='queued'.
+    Only professors can upload documents to courses.
     """
     try:
         filename = file.filename
@@ -183,12 +201,23 @@ async def upload_document(
         if file_ext not in ('pdf', 'docx', 'pptx', 'txt'):
             raise HTTPException(status_code=400, detail=f"Unsupported file type: {file_ext}")
 
-        # Resolve workspace_id for the course (needed for collection naming)
+        # Verify access if course_id is provided
         workspace_id = None
         if course_id:
-            course_doc = await database.courses.find_one({"id": course_id}, {"_id": 0, "workspace_id": 1})
-            if course_doc:
-                workspace_id = course_doc.get("workspace_id")
+            # Use the access check helper (enforces professor ownership or student enrollment)
+            # But for uploads, we only allow professors
+            course_doc = await database.courses.find_one({"id": course_id}, {"_id": 0})
+            if not course_doc:
+                raise HTTPException(status_code=404, detail="Course not found")
+            
+            # Only professors can upload to their courses
+            if current_user.role == "professor":
+                if course_doc["instructor_id"] != current_user.email:
+                    raise HTTPException(status_code=403, detail="You can only upload to your own courses")
+            else:
+                raise HTTPException(status_code=403, detail="Only professors can upload course materials")
+            
+            workspace_id = course_doc.get("workspace_id")
 
         # Persist file to disk so Celery worker can read it
         file_content = await file.read()
@@ -237,14 +266,24 @@ async def ingest_url(
     """
     Enqueue an async ingestion job for a URL.
     Returns immediately with job_id and status='queued'.
+    Only professors can upload documents to courses.
     """
     try:
-        # Resolve workspace_id for the course
+        # Verify access if course_id is provided
         workspace_id = None
         if course_id:
-            course_doc = await database.courses.find_one({"id": course_id}, {"_id": 0, "workspace_id": 1})
-            if course_doc:
-                workspace_id = course_doc.get("workspace_id")
+            course_doc = await database.courses.find_one({"id": course_id}, {"_id": 0})
+            if not course_doc:
+                raise HTTPException(status_code=404, detail="Course not found")
+            
+            # Only professors can upload to their courses
+            if current_user.role == "professor":
+                if course_doc["instructor_id"] != current_user.email:
+                    raise HTTPException(status_code=403, detail="You can only upload to your own courses")
+            else:
+                raise HTTPException(status_code=403, detail="Only professors can upload course materials")
+            
+            workspace_id = course_doc.get("workspace_id")
 
         job = IngestionJob(
             user_id=current_user.email,
@@ -267,6 +306,8 @@ async def ingest_url(
             "message": f"Ingestion of URL queued — track progress via GET /api/jobs/{job.id}",
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Web ingest enqueue error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -674,14 +715,23 @@ async def list_courses(
     database: AsyncIOMotorDatabase = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Professors see their own courses; students see all available courses."""
-    query = (
-        {"instructor_id": current_user.email}
-        if current_user.role == "professor"
-        else {}
-    )
-    cursor = database.courses.find(query, {"_id": 0}).sort("created_at", -1)
-    courses = await cursor.to_list(length=100)
+    """Professors see their own courses; students see only enrolled courses."""
+    if current_user.role == "professor":
+        query = {"instructor_id": current_user.email}
+        cursor = database.courses.find(query, {"_id": 0}).sort("created_at", -1)
+        courses = await cursor.to_list(length=100)
+    else:
+        # Students: fetch enrollments first, then get courses
+        enrollments = await database.enrollments.find(
+            {"student_email": current_user.email}, {"_id": 0, "course_id": 1}
+        ).to_list(length=100)
+        course_ids = [e["course_id"] for e in enrollments]
+        if course_ids:
+            cursor = database.courses.find({"id": {"$in": course_ids}}, {"_id": 0}).sort("created_at", -1)
+            courses = await cursor.to_list(length=100)
+        else:
+            courses = []
+    
     return {"courses": courses}
 
 
@@ -696,7 +746,133 @@ async def delete_course(
     )
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Course not found or not authorized")
+    
+    # Also delete all enrollments for this course
+    await database.enrollments.delete_many({"course_id": course_id})
+    
     return {"message": "Course deleted"}
+
+
+# ─── Enrollment endpoints ──────────────────────────────────────────────────────
+
+@api_router.post("/courses/{course_id}/enroll")
+async def enroll_student(
+    course_id: str,
+    student_email: str = Form(...),
+    database: AsyncIOMotorDatabase = Depends(get_db),
+    current_user: User = Depends(require_professor),
+):
+    """Enroll a student in a course (professor only)."""
+    # Verify the professor owns this course
+    course = await database.courses.find_one(
+        {"id": course_id, "instructor_id": current_user.email}, {"_id": 0}
+    )
+    if not course:
+        raise HTTPException(status_code=404, detail="Course not found or you are not the instructor")
+    
+    # Verify the student exists and is actually a student
+    student = await database.users.find_one({"email": student_email}, {"_id": 0})
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+    if student["role"] != "student":
+        raise HTTPException(status_code=400, detail="User is not a student")
+    
+    # Check if already enrolled
+    existing = await database.enrollments.find_one({
+        "student_email": student_email,
+        "course_id": course_id
+    })
+    if existing:
+        raise HTTPException(status_code=400, detail="Student already enrolled in this course")
+    
+    # Create enrollment
+    enrollment = Enrollment(
+        student_email=student_email,
+        course_id=course_id,
+        enrolled_by=current_user.email,
+    )
+    await database.enrollments.insert_one(enrollment.model_dump())
+    
+    logger.info("Student %s enrolled in course %s by %s", student_email, course_id, current_user.email)
+    return {"message": f"Student {student_email} enrolled successfully", "enrollment": enrollment.model_dump()}
+
+
+@api_router.delete("/courses/{course_id}/enroll/{student_email}")
+async def unenroll_student(
+    course_id: str,
+    student_email: str,
+    database: AsyncIOMotorDatabase = Depends(get_db),
+    current_user: User = Depends(require_professor),
+):
+    """Remove a student from a course (professor only)."""
+    # Verify the professor owns this course
+    course = await database.courses.find_one(
+        {"id": course_id, "instructor_id": current_user.email}, {"_id": 0}
+    )
+    if not course:
+        raise HTTPException(status_code=404, detail="Course not found or you are not the instructor")
+    
+    # Delete enrollment
+    result = await database.enrollments.delete_one({
+        "student_email": student_email,
+        "course_id": course_id
+    })
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Enrollment not found")
+    
+    logger.info("Student %s removed from course %s by %s", student_email, course_id, current_user.email)
+    return {"message": f"Student {student_email} removed from course"}
+
+
+@api_router.get("/courses/{course_id}/students")
+async def list_course_students(
+    course_id: str,
+    database: AsyncIOMotorDatabase = Depends(get_db),
+    current_user: User = Depends(require_professor),
+):
+    """List all students enrolled in a course (professor only)."""
+    # Verify the professor owns this course
+    course = await database.courses.find_one(
+        {"id": course_id, "instructor_id": current_user.email}, {"_id": 0}
+    )
+    if not course:
+        raise HTTPException(status_code=404, detail="Course not found or you are not the instructor")
+    
+    # Get all enrollments
+    enrollments = await database.enrollments.find(
+        {"course_id": course_id}, {"_id": 0}
+    ).to_list(length=500)
+    
+    # Enrich with student details
+    students_data = []
+    for enrollment in enrollments:
+        student = await database.users.find_one(
+            {"email": enrollment["student_email"]}, 
+            {"_id": 0, "email": 1, "full_name": 1}
+        )
+        if student:
+            students_data.append({
+                "email": student["email"],
+                "full_name": student["full_name"],
+                "enrolled_at": enrollment["enrolled_at"],
+                "enrolled_by": enrollment.get("enrolled_by"),
+            })
+    
+    return {"course": course, "students": students_data, "total": len(students_data)}
+
+
+@api_router.get("/students")
+async def list_all_students(
+    database: AsyncIOMotorDatabase = Depends(get_db),
+    current_user: User = Depends(require_professor),
+):
+    """List all students in the system (professor only) - for enrollment UI."""
+    cursor = database.users.find(
+        {"role": "student"}, 
+        {"_id": 0, "email": 1, "full_name": 1, "created_at": 1}
+    ).sort("full_name", 1)
+    students = await cursor.to_list(length=500)
+    return {"students": students}
 
 
 # ─── Conversation endpoints ────────────────────────────────────────────────────
