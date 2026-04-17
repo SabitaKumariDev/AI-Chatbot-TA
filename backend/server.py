@@ -981,6 +981,10 @@ async def prometheus_metrics(database: AsyncIOMotorDatabase = Depends(get_db)):
         media_type=CONTENT_TYPE_LATEST,
     )
 
+# Evaluation harness router
+from routes.eval_routes import router as eval_router
+api_router.include_router(eval_router)
+
 # Include the router in the main app
 app.include_router(api_router)
 

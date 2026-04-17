@@ -1,0 +1,83 @@
+Model Evaluation and Performance Metrics
+Course: CS701 - Introduction to Machine Learning
+Instructor: Prof. A. Chen
+
+Chapter 13: Why Evaluation Matters
+
+Choosing the right evaluation metric is as important as choosing the right model. Accuracy alone is insufficient, especially for imbalanced datasets. A model that predicts the majority class 99% of the time on a 99:1 dataset achieves 99% accuracy but is useless for detecting the minority class.
+
+Chapter 14: Classification Metrics
+
+The confusion matrix is the foundation for classification evaluation. For binary classification:
+- True Positives (TP): Correctly predicted positive class.
+- True Negatives (TN): Correctly predicted negative class.
+- False Positives (FP): Negative class predicted as positive (Type I error).
+- False Negatives (FN): Positive class predicted as negative (Type II error).
+
+Derived metrics:
+- Accuracy = (TP + TN) / (TP + TN + FP + FN). Overall correctness.
+- Precision = TP / (TP + FP). Of all positive predictions, how many were correct? High precision = few false alarms.
+- Recall (Sensitivity) = TP / (TP + FN). Of all actual positives, how many were found? High recall = few missed positives.
+- F1 Score = 2 * (Precision * Recall) / (Precision + Recall). Harmonic mean of precision and recall. Useful when class imbalance exists.
+- Specificity = TN / (TN + FP). True negative rate.
+
+Precision-Recall Tradeoff: Increasing the decision threshold increases precision but decreases recall. The optimal threshold depends on the application (e.g., spam detection favors precision; disease screening favors recall).
+
+For multi-class problems:
+- Macro-average: Compute metric for each class, then average (treats all classes equally).
+- Weighted-average: Average weighted by class frequency.
+- Micro-average: Aggregate TP, FP, FN across all classes before computing.
+
+Chapter 15: ROC Curve and AUC
+
+The Receiver Operating Characteristic (ROC) curve plots the True Positive Rate (Recall) on the y-axis against the False Positive Rate (FPR = FP / (FP + TN)) on the x-axis at various decision thresholds.
+
+Key properties:
+- A perfect classifier has an ROC curve that passes through (0, 1), the top-left corner.
+- A random classifier produces a diagonal line (AUC = 0.5).
+- The closer the curve is to the top-left corner, the better the classifier.
+
+AUC (Area Under the ROC Curve): A single scalar summarizing the ROC curve. Interpretation: the probability that the model ranks a random positive example higher than a random negative example. AUC = 1.0 is perfect; AUC = 0.5 is random.
+
+Precision-Recall curves are preferred when the positive class is rare, because AUC can be misleadingly high when negative examples dominate.
+
+Chapter 16: Regression Metrics
+
+For regression tasks where the output is a continuous value:
+- Mean Squared Error (MSE) = (1/n) * sum((y_pred - y_true)^2). Penalizes large errors heavily.
+- Root Mean Squared Error (RMSE) = sqrt(MSE). Same units as the target variable, easier to interpret.
+- Mean Absolute Error (MAE) = (1/n) * sum(|y_pred - y_true|). Less sensitive to outliers than MSE.
+- R-squared (Coefficient of Determination) = 1 - SS_res / SS_tot. Proportion of variance in y explained by the model. R^2 = 1 means perfect prediction; R^2 = 0 means the model is no better than predicting the mean.
+- Mean Absolute Percentage Error (MAPE): Average percentage difference. Undefined when true values are zero.
+
+Chapter 17: Cross-Validation
+
+Cross-validation provides a more reliable performance estimate by using the data more efficiently:
+
+K-Fold Cross-Validation:
+1. Divide data into K equally-sized folds.
+2. Train on K-1 folds, validate on the remaining fold.
+3. Repeat K times, rotating the validation fold.
+4. Average the K validation scores for the final estimate.
+
+Common choice: K=5 or K=10.
+
+Stratified K-Fold: Ensures each fold has the same class distribution as the full dataset. Essential for imbalanced data.
+
+Leave-One-Out Cross-Validation (LOOCV): K = n (each example is a test set once). Very low bias but high variance and expensive.
+
+Chapter 18: Calibration
+
+A well-calibrated classifier produces probabilities that reflect true likelihoods. If a model says 0.8 probability for positive class, 80% of such examples should actually be positive.
+
+Calibration curves (reliability diagrams) plot predicted probabilities vs. observed frequencies.
+
+Platt scaling and isotonic regression are common post-hoc calibration methods.
+
+Chapter 19: Information Retrieval Metrics
+
+For systems that rank or retrieve relevant items (like search engines or RAG systems):
+- Precision@K: Fraction of retrieved top-K items that are relevant.
+- Recall@K: Fraction of all relevant items that appear in the top-K results.
+- Mean Reciprocal Rank (MRR): Average of 1/rank of the first relevant result across queries. Higher MRR means relevant results appear earlier.
+- Normalized Discounted Cumulative Gain (NDCG): Measures ranking quality considering position (items ranked higher contribute more).

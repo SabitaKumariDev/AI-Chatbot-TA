@@ -1,0 +1,66 @@
+Machine Learning Fundamentals
+Course: CS701 - Introduction to Machine Learning
+Instructor: Prof. A. Chen
+
+Chapter 1: What is Machine Learning?
+
+Machine learning is a subfield of artificial intelligence that enables computers to learn from data without being explicitly programmed. Instead of writing rules manually, we supply examples and the algorithm discovers the patterns.
+
+There are three main types of machine learning:
+- Supervised learning: The model learns from labeled training data (input-output pairs). Examples include linear regression, logistic regression, decision trees, and neural networks.
+- Unsupervised learning: The model discovers hidden patterns in unlabeled data. Examples include k-means clustering, PCA, and autoencoders.
+- Reinforcement learning: An agent learns by interacting with an environment and receiving rewards or penalties for actions.
+
+Chapter 2: Loss Functions
+
+A loss function (also called a cost function or objective function) measures how far the model's predictions are from the true values. Training a model means minimizing this loss.
+
+Common loss functions:
+- Mean Squared Error (MSE): Used for regression. Computes the average of squared differences between predicted and actual values. MSE = (1/n) * sum((y_pred - y_true)^2)
+- Cross-Entropy Loss: Used for classification. For binary classification, binary cross-entropy = -[y * log(p) + (1-y) * log(1-p)], where p is the predicted probability. For multi-class, categorical cross-entropy extends this across all classes.
+- Mean Absolute Error (MAE): Average of absolute differences; more robust to outliers than MSE.
+- Hinge Loss: Used with Support Vector Machines.
+
+Chapter 3: Gradient Descent Optimization
+
+Gradient descent is an iterative optimization algorithm used to minimize the loss function by updating model parameters in the direction of the steepest descent (negative gradient).
+
+The update rule is: theta = theta - learning_rate * gradient(Loss, theta)
+
+Types of gradient descent:
+- Batch Gradient Descent: Uses the entire training dataset to compute the gradient at each step. Stable but slow for large datasets.
+- Stochastic Gradient Descent (SGD): Updates parameters after each individual training sample. Faster but noisy.
+- Mini-batch Gradient Descent: Compromise between batch and SGD. Uses a small random subset (batch) at each step. Most commonly used in practice.
+
+Key hyperparameters:
+- Learning rate: Controls the step size. Too large leads to divergence; too small leads to slow convergence.
+- Momentum: Accumulates velocity in gradient directions to speed up SGD and reduce oscillation.
+- Adaptive optimizers like Adam, RMSProp, and Adagrad automatically adjust learning rates.
+
+Chapter 4: Overfitting, Underfitting, and Regularization
+
+Overfitting occurs when a model learns the training data too well, including noise and random fluctuations, and fails to generalize to new unseen data. Signs: high training accuracy, low validation accuracy.
+
+Underfitting occurs when the model is too simple to capture the underlying patterns. Signs: both training and validation accuracy are low.
+
+The bias-variance tradeoff describes the tension between:
+- Bias: Error from oversimplified assumptions (high bias = underfitting).
+- Variance: Error from sensitivity to small fluctuations in training data (high variance = overfitting).
+
+Regularization techniques to combat overfitting:
+- L1 Regularization (Lasso): Adds sum of absolute values of weights to the loss. Encourages sparsity; drives some weights to exactly zero, performing feature selection.
+- L2 Regularization (Ridge): Adds sum of squared weights to the loss. Distributes weight across features, shrinks weights toward zero without eliminating them.
+- Dropout: Randomly disables neurons during training, forcing the network to learn redundant representations and preventing co-adaptation.
+- Early Stopping: Monitor validation loss and stop training when it begins to increase.
+- Data Augmentation: Artificially expand the training set.
+
+Chapter 5: Train, Validation, and Test Splits
+
+A proper evaluation methodology requires splitting data into:
+- Training set: Used to fit the model parameters.
+- Validation set (development set): Used to tune hyperparameters and monitor for overfitting during training.
+- Test set: Held out until the very end; gives an unbiased estimate of final model performance.
+
+A typical split is 70% train / 15% validation / 15% test, though this varies based on dataset size.
+
+K-fold cross-validation: Rotate which subset is used as validation across K folds, averaging results. More computationally expensive but gives a better estimate with small datasets.

@@ -1,0 +1,18 @@
+{
+  "name": "TEST_api_test_baseline",
+  "saved_at": "2026-04-17T01:15:39.528916+00:00",
+  "report": {
+    "run_id": "test_api_run",
+    "summary": {
+      "mrr": 0.9,
+      "hit_1": 0.9,
+      "hit_5": 1.0,
+      "source_recall": 0.95,
+      "keyword_coverage": 0.7,
+      "no_answer_accuracy": 0.9,
+      "isolation_pass_rate": 1.0,
+      "overall_pass_rate": 0.8,
+      "n_examples": 10
+    }
+  }
+}

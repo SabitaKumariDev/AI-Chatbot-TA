@@ -1,0 +1,79 @@
+Neural Networks and Deep Learning
+Course: CS701 - Introduction to Machine Learning
+Instructor: Prof. A. Chen
+
+Chapter 6: Artificial Neural Networks
+
+An artificial neural network (ANN) is a computational model inspired by biological neurons in the human brain. ANNs consist of layers of interconnected nodes (neurons) that transform input data into output predictions.
+
+Structure of a feedforward neural network:
+- Input layer: Receives the raw feature values. Each neuron corresponds to one input feature.
+- Hidden layers: Intermediate layers that learn abstract representations of the data. A network with two or more hidden layers is called a deep neural network.
+- Output layer: Produces the final prediction. For regression, typically a single neuron with linear activation. For binary classification, a single neuron with sigmoid activation. For multi-class, multiple neurons with softmax activation.
+
+Each connection between neurons has a weight. Each neuron also has a bias term. The neuron computes: output = activation_function(sum(weight_i * input_i) + bias)
+
+Chapter 7: Activation Functions
+
+Activation functions introduce non-linearity into the network, allowing it to learn complex patterns beyond simple linear relationships.
+
+Common activation functions:
+- Sigmoid: f(x) = 1 / (1 + exp(-x)). Output range [0, 1]. Used in output layer for binary classification. Suffers from vanishing gradients in deep networks.
+- Tanh (Hyperbolic Tangent): f(x) = (exp(x) - exp(-x)) / (exp(x) + exp(-x)). Output range [-1, 1]. Zero-centered, but still has vanishing gradient issues.
+- ReLU (Rectified Linear Unit): f(x) = max(0, x). Most popular choice for hidden layers. Computationally efficient. Addresses vanishing gradient for positive values. Suffers from "dying ReLU" (neurons output 0 for all inputs).
+- Leaky ReLU: f(x) = x if x > 0, else alpha * x (small alpha like 0.01). Fixes dying ReLU.
+- Softmax: Converts logits to probabilities for multi-class classification. Output sums to 1.
+
+Chapter 8: Forward Propagation
+
+Forward propagation is the process of passing input data through the network to produce an output prediction.
+
+For each layer l:
+  z^[l] = W^[l] * a^[l-1] + b^[l]   (linear transformation)
+  a^[l] = g^[l](z^[l])               (apply activation function)
+
+Where W is the weight matrix, b is the bias vector, a is the activation, and g is the activation function. The final layer output a^[L] is the prediction.
+
+Chapter 9: Backpropagation
+
+Backpropagation is the algorithm for computing gradients of the loss function with respect to all weights and biases in the network. It applies the chain rule of calculus, propagating the error signal backward from the output layer to the input layer.
+
+Steps:
+1. Forward pass: Compute all activations and cache them.
+2. Compute output layer error: delta^[L] = dL/da^[L] * g'^[L](z^[L])
+3. Backward pass: For each layer from L-1 down to 1, compute delta^[l] = (W^[l+1])^T * delta^[l+1] * g'^[l](z^[l])
+4. Compute gradients: dW^[l] = delta^[l] * (a^[l-1])^T, db^[l] = delta^[l]
+5. Update weights: W^[l] = W^[l] - learning_rate * dW^[l]
+
+Backpropagation makes training deep networks feasible by efficiently computing all partial derivatives in O(n) time where n is the number of parameters.
+
+Chapter 10: The Vanishing Gradient Problem
+
+In deep networks, gradients can become exponentially small as they propagate backward through many layers, especially when using sigmoid or tanh activations. This is called the vanishing gradient problem.
+
+Symptoms: Earlier layers train very slowly or stop learning entirely.
+
+Solutions:
+- ReLU and its variants (Leaky ReLU, ELU) — gradients don't saturate for positive inputs.
+- Batch Normalization — normalizes layer inputs to have zero mean and unit variance, stabilizing training.
+- Residual connections (ResNets) — skip connections allow gradients to flow directly through the network.
+- Careful weight initialization (Xavier/Glorot, He initialization) — sets initial weights to appropriate scales.
+
+Chapter 11: Convolutional Neural Networks (CNNs)
+
+CNNs are specialized for processing grid-structured data like images. Key components:
+- Convolutional layers: Apply learnable filters (kernels) that slide across the input, detecting local patterns like edges, textures, and shapes.
+- Pooling layers: Reduce spatial dimensions (max pooling, average pooling), providing translation invariance and reducing computation.
+- Fully connected layers: Final classification layers.
+
+CNNs achieve parameter sharing (same filter weights applied across the entire input), dramatically reducing the number of parameters compared to fully connected networks.
+
+Chapter 12: Recurrent Neural Networks (RNNs)
+
+RNNs are designed for sequential data (text, time series, speech). They maintain a hidden state that captures information from previous time steps.
+
+At each time step t: h_t = tanh(W_h * h_{t-1} + W_x * x_t + b)
+
+RNNs suffer from vanishing/exploding gradients over long sequences.
+
+LSTM (Long Short-Term Memory) and GRU (Gated Recurrent Unit) address these issues with gating mechanisms that control what information to remember and forget.

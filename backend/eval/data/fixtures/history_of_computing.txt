@@ -1,0 +1,39 @@
+History of Computing
+Course: HIST401 - History of Technology
+Instructor: Prof. B. Smith
+
+Chapter 1: The Dawn of Computing
+
+The history of computing begins long before the first electronic computer. In the early 19th century, English mathematician Charles Babbage conceived of the Difference Engine (1822) and later the Analytical Engine (1837). The Analytical Engine was a general-purpose mechanical computer capable of performing any calculation, featuring a mill (CPU), store (memory), and input via punched cards. Ada Lovelace, who worked closely with Babbage, is widely considered the first programmer for her detailed notes on the Analytical Engine's potential.
+
+Chapter 2: Alan Turing and the Theoretical Foundations
+
+Alan Turing's 1936 paper "On Computable Numbers" introduced the theoretical Turing Machine: an abstract device that manipulates symbols on a strip of tape according to a table of rules. The Turing Machine formalized the concept of computation and established what problems are computable. The Church-Turing thesis states that any effectively computable function can be computed by a Turing Machine.
+
+During World War II, Turing worked at Bletchley Park on breaking the German Enigma cipher, contributing directly to the development of Colossus, one of the first programmable electronic computers.
+
+Chapter 3: First Electronic Computers
+
+ENIAC (Electronic Numerical Integrator and Computer, 1945) is widely recognized as the first general-purpose electronic digital computer. Built at the University of Pennsylvania, ENIAC contained 17,468 vacuum tubes, occupied 1,800 square feet, and could perform 5,000 additions per second.
+
+UNIVAC I (1951) was the first commercially produced computer in the United States, used by the US Census Bureau.
+
+Chapter 4: Von Neumann Architecture
+
+John von Neumann's 1945 report introduced the stored-program concept: both instructions and data are stored in the same memory. This contrasts with earlier computers where programs were hardwired. The Von Neumann architecture consists of a central processing unit (CPU), memory unit, and input/output devices. This architecture remains the foundation of modern computers.
+
+Chapter 5: Transistors and Integrated Circuits
+
+The invention of the transistor in 1947 at Bell Labs by Bardeen, Brattain, and Shockley replaced vacuum tubes, dramatically reducing size, power consumption, and improving reliability. The integrated circuit (IC), invented independently by Jack Kilby (Texas Instruments, 1958) and Robert Noyce (Fairchild Semiconductor, 1959), placed multiple transistors on a single silicon chip.
+
+Chapter 6: Moore's Law
+
+In 1965, Gordon Moore observed that the number of transistors on integrated circuits doubled approximately every two years, while costs halved. This observation, known as Moore's Law, has held remarkably well for decades and drove exponential improvements in computing power and cost reduction throughout the 20th century.
+
+Chapter 7: The Personal Computer Revolution
+
+The introduction of microprocessors in the early 1970s (Intel 4004, 1971; Intel 8080, 1974) enabled the personal computer. The Altair 8800 (1975) is considered the first successful personal computer kit. Apple II (1977) and IBM PC (1981) brought computing to homes and businesses. Microsoft and Apple emerged as dominant software and hardware companies.
+
+Chapter 8: The Internet
+
+ARPANET (1969), funded by the US Department of Defense, was the precursor to the Internet, initially connecting four universities. TCP/IP protocols, standardized in 1983, enabled different networks to communicate. Tim Berners-Lee invented the World Wide Web in 1989 at CERN, combining hypertext with the Internet. The Mosaic browser (1993) made the Web accessible to the general public.

@@ -1,0 +1,109 @@
+{
+  "summary": "P3 Evaluation Harness testing complete. All 84 unit tests (test_eval.py) PASS. CLI commands all pass. API tests: 36/38 pass — 2 failures in POST /api/eval/run (retrieval_only=false) where answers are unexpectedly None due to a generator mutation bug in eval_routes.py. All other eval endpoints work correctly. No regression in existing endpoints (health, auth).",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/eval/run (retrieval_only=false)",
+        "issue": "Full eval mode returns answer=None and answer_skipped=True for all examples, as if retrieval_only=True. Root cause: eval_routes.py line 133 permanently mutates the cached singleton runner (runner.generator = None) on the first retrieval_only=True call. All subsequent requests, even with retrieval_only=False, get a generator=None runner. The local variable `generator = None if retrieval_only else self.generator` in run_dataset() is dead code — it is never passed to run_single(), which still uses self.generator.",
+        "priority": "HIGH",
+        "affected_file": "/app/backend/routes/eval_routes.py",
+        "line": 133,
+        "fix": "Option A (minimal): In run_dataset(), use a local generator var and pass it to run_single() as a parameter. Option B: In eval_routes.py, save original generator and restore it: `orig = runner.generator; runner.generator = None if retrieval_only else runner.generator; try: report = await ...; finally: runner.generator = orig`. Option C (cleanest): Remove the `runner.generator = None` mutation from eval_routes.py; instead pass retrieval_only to run_dataset and use the already-correct `generator = None if retrieval_only else self.generator` local variable in run_dataset when calling run_single."
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_results": {
+    "unit_tests_test_eval_py": {
+      "total": 84,
+      "passed": 84,
+      "failed": 0,
+      "classes": {
+        "TestDatasetSchema": "11/11 PASS",
+        "TestHitAtK": "8/8 PASS",
+        "TestReciprocalRank": "6/6 PASS",
+        "TestSourceRecall": "5/5 PASS",
+        "TestIsolationPass": "4/4 PASS",
+        "TestMRR": "4/4 PASS",
+        "TestAggregate": "4/4 PASS",
+        "TestKeywordCoverage": "5/5 PASS",
+        "TestNoAnswerDetection": "4/4 PASS",
+        "TestCitationDetection": "4/4 PASS",
+        "TestNoAnswerCorrect": "4/4 PASS",
+        "TestComputeAnswerScore": "2/2 PASS",
+        "TestRegressionComparison": "6/6 PASS",
+        "TestReporter": "7/7 PASS",
+        "TestEvalRunner": "6/6 PASS",
+        "TestNoAnswerEdgeCases": "4/4 PASS"
+      }
+    },
+    "api_tests_test_eval_api_py": {
+      "total": 38,
+      "passed": 36,
+      "failed": 2,
+      "classes": {
+        "TestExistingEndpointsNotBroken": "2/2 PASS",
+        "TestGetDataset": "6/6 PASS",
+        "TestSeedEvalData": "4/4 PASS (idempotent)",
+        "TestRunEvalRetrievalOnly": "11/11 PASS (MRR=1.0, Hit@5=1.0, isolation passes)",
+        "TestRunEvalFull": "2/4 PASS — test_e001_has_answer FAIL, test_e008_no_answer_behavior FAIL",
+        "TestListBaselines": "3/3 PASS (v1_retrieval_only present)",
+        "TestSaveAndLoadBaseline": "5/5 PASS",
+        "TestCompareBaseline": "4/4 PASS (regression detection works, 404 for nonexistent)"
+      }
+    },
+    "cli_tests": {
+      "python -m eval.cli seed": "PASS - idempotent, all 4 fixtures already ingested",
+      "python -m eval.cli retrieval": "PASS - MRR=1.0, Hit@5=1.0, Hit@1=1.0, Pass Rate=0.8",
+      "python -m eval.cli baseline list": "PASS - shows v1_retrieval_only, TEST_* baselines",
+      "python -m eval.cli compare (no regression)": "PASS - 'No regression. Metrics are stable vs baseline.'",
+      "python -m eval.cli compare (regression)": "PASS - detects 7 regressions, exits with code 1"
+    }
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_eval.py",
+    "/app/backend/tests/test_eval_api.py",
+    "/app/test_reports/pytest/pytest_eval_p3.xml",
+    "/app/test_reports/pytest/pytest_eval_api.xml"
+  ],
+  "action_items": [
+    "CRITICAL: Fix eval_routes.py generator mutation bug. The singleton _runner_cache.generator is permanently set to None after the first retrieval_only=True call. Fix by removing `runner.generator = None` mutation and instead using the already-correct local variable in run_dataset() — pass `generator` parameter to run_single() rather than relying on self.generator. See 'rca_of_issues' for full details."
+  ],
+  "critical_code_review_comments": [
+    "eval_routes.py: _runner_cache is a module-level singleton. Mutating runner.generator=None is a side-effect that persists across requests. The run_dataset() method already computes `generator = None if retrieval_only else self.generator` correctly, but this local variable is DEAD CODE — it's never passed to run_single(). The fix is either (a) pass generator to run_single, or (b) use a try/finally to restore self.generator after the run, or (c) avoid the mutation entirely since run_dataset() already handles the retrieval_only logic.",
+    "eval_routes.py: /seed endpoint has no auth check — any unauthenticated request with an email param can trigger seeding. Consider adding professor-only auth guard.",
+    "runner.py: run_dataset() sets `generator = None if retrieval_only else self.generator` but never uses this variable — dead code that should be removed or used properly.",
+    "eval_routes.py: The /run endpoint does `runner = _get_runner()` on every request which initializes the singleton, but then mutates it. Consider making runner state-immutable by accepting retrieval_only in run_dataset() and creating a local effective_generator variable instead."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_eval_api.py"
+  ],
+  "success_rate": {
+    "unit_tests": "100% (84/84)",
+    "api_tests": "94.7% (36/38)",
+    "cli_tests": "100%",
+    "overall": "97.6% (122/125)"
+  },
+  "test_credentials": {
+    "professor": "professor@classroom.edu / ProfPass123!",
+    "student": "testuser@classrag.io / Test1234!"
+  },
+  "seed_data_creation": "Eval fixture data already seeded from previous iteration. Seed is idempotent — re-running skips already ingested files.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "P3 eval harness: 84/84 unit tests pass. All CLI commands pass. API mostly works except POST /api/eval/run with retrieval_only=false produces answers=None (bug in eval_routes.py generator mutation). All other eval API endpoints (dataset, seed, baselines CRUD, compare) work correctly. Retrieval performance: MRR=1.0, Hit@5=1.0 against seeded fixture data. Baseline 'v1_retrieval_only' pre-saved. Test files: /app/backend/tests/test_eval.py (84 unit tests), /app/backend/tests/test_eval_api.py (38 API tests).",
+  "rca_of_issues": {
+    "full_eval_mode_answers_null": {
+      "bug": "POST /api/eval/run with retrieval_only=false returns answer=None for all examples",
+      "root_cause": "eval_routes.py line 133: `runner.generator = None` permanently mutates the module-level singleton `_runner_cache`. When a retrieval_only=True request runs first, it sets runner.generator=None on the cached object. All subsequent requests (even retrieval_only=False) get the same mutated runner. Additionally, runner.run_dataset() computes a local `generator = None if retrieval_only else self.generator` but NEVER passes this to run_single(); run_single() always reads self.generator which is now permanently None.",
+      "reproduction": "1. Call POST /api/eval/run with retrieval_only=true (sets runner.generator=None on cache). 2. Call POST /api/eval/run with retrieval_only=false. 3. Observe answer=None, answer_skipped=true for all examples. Log shows run completes in ~115ms instead of expected 30s+ for LLM calls.",
+      "fix": "In eval_routes.py: remove `if request.retrieval_only: runner.generator = None`. In runner.py run_dataset(): change `generator = None if retrieval_only else self.generator` to be used in run_single() call — either pass it as a parameter to run_single() or use it as a local effective generator. The cleanest fix: add `generator` parameter to run_single() signature, pass `generator` from run_dataset(), and use `generator` instead of `self.generator` in run_single().",
+      "impact": "POST /api/eval/run with retrieval_only=false produces incorrect results (no answer generation). Only affects API — CLI `python -m eval.cli run` creates a fresh runner each time via create_runner_from_env() so it is unaffected."
+    }
+  }
+}
