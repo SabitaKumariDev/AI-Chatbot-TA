@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, File, UploadFile, Depends, HTTPException, status, Form, BackgroundTasks
+from fastapi import FastAPI, APIRouter, File, UploadFile, Depends, HTTPException, status, Form, BackgroundTasks, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import List, Optional
 from datetime import datetime, timezone
 import time
+
+# Rate limiting
+from rate_limiter import ip_rate_limit, user_rate_limit
 
 # Import models
 from models import (
@@ -76,7 +79,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # ─── Auth endpoints ────────────────────────────────────────────────────────────
-@api_router.post("/auth/register", response_model=Token)
+@api_router.post("/auth/register", response_model=Token, dependencies=[Depends(ip_rate_limit("auth"))])
 async def register(
     request: RegisterRequest,
     database: AsyncIOMotorDatabase = Depends(get_db),
@@ -107,7 +110,7 @@ async def register(
         logger.error(f"Registration error: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
 
-@api_router.post("/auth/login", response_model=Token)
+@api_router.post("/auth/login", response_model=Token, dependencies=[Depends(ip_rate_limit("auth"))])
 async def login(credentials: UserLogin, database: AsyncIOMotorDatabase = Depends(get_db)):
     """
     Login user.
@@ -152,7 +155,7 @@ async def _get_course_with_access_check(
 
 
 # Ingestion endpoints
-@api_router.post("/ingest/upload")
+@api_router.post("/ingest/upload", dependencies=[Depends(user_rate_limit("ingest"))])
 async def upload_document(
     file: UploadFile = File(...),
     course_id: Optional[str] = Form(None),
@@ -213,7 +216,7 @@ async def upload_document(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@api_router.post("/ingest/web")
+@api_router.post("/ingest/web", dependencies=[Depends(user_rate_limit("ingest"))])
 async def ingest_url(
     url: str = Form(...),
     course_id: Optional[str] = Form(None),
@@ -258,7 +261,7 @@ async def ingest_url(
 
 # ─── Ingestion Job endpoints ──────────────────────────────────────────────────
 
-@api_router.get("/jobs/{job_id}")
+@api_router.get("/jobs/{job_id}", dependencies=[Depends(user_rate_limit("jobs"))])
 async def get_job(
     job_id: str,
     database: AsyncIOMotorDatabase = Depends(get_db),
@@ -274,7 +277,7 @@ async def get_job(
     return job
 
 
-@api_router.get("/jobs")
+@api_router.get("/jobs", dependencies=[Depends(user_rate_limit("jobs"))])
 async def list_jobs(
     course_id: Optional[str] = None,
     limit: int = 20,
@@ -296,7 +299,7 @@ async def list_jobs(
 
 
 # Query endpoint
-@api_router.post("/ask", response_model=QueryResponse)
+@api_router.post("/ask", response_model=QueryResponse, dependencies=[Depends(user_rate_limit("ask"))])
 async def ask_question(
     question: str = Form(...),
     k_results: Optional[int] = Form(None),
@@ -433,7 +436,7 @@ async def _save_messages(
     )
 
 
-@api_router.post("/ask/stream")
+@api_router.post("/ask/stream", dependencies=[Depends(user_rate_limit("ask"))])
 async def ask_question_stream(
     background_tasks: BackgroundTasks,
     question: str = Form(...),

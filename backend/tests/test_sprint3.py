@@ -9,6 +9,19 @@ import uuid
 
 BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', '').rstrip('/')
 
+# ─── Helpers ─────────────────────────────────────────────────────────────────
+
+def _clear_auth_bucket():
+    """Clear auth rate-limit buckets for localhost so test logins never get blocked."""
+    try:
+        import redis as _redis
+        REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+        r = _redis.from_url(REDIS_URL, decode_responses=True, socket_connect_timeout=1)
+        r.delete("rl:auth:ip:127.0.0.1")
+        r.delete("rl:auth:ip:::1")
+    except Exception:
+        pass
+
 # ─── Fixtures ────────────────────────────────────────────────────────────────
 
 @pytest.fixture(scope="module")
@@ -19,6 +32,7 @@ def api():
 
 @pytest.fixture(scope="module")
 def prof_token(api):
+    _clear_auth_bucket()
     resp = api.post(f"{BASE_URL}/api/auth/login", json={
         "email": "professor@classroom.edu",
         "password": "ProfPass123!"
@@ -29,6 +43,7 @@ def prof_token(api):
 
 @pytest.fixture(scope="module")
 def prof_user(api):
+    _clear_auth_bucket()
     resp = api.post(f"{BASE_URL}/api/auth/login", json={
         "email": "professor@classroom.edu",
         "password": "ProfPass123!"
@@ -39,6 +54,7 @@ def prof_user(api):
 
 @pytest.fixture(scope="module")
 def student_token(api):
+    _clear_auth_bucket()
     resp = api.post(f"{BASE_URL}/api/auth/login", json={
         "email": "testuser@classrag.io",
         "password": "Test1234!"
@@ -73,6 +89,11 @@ class TestHealth:
 
 class TestAuth:
     """Authentication tests"""
+
+    @pytest.fixture(autouse=True)
+    def clear_auth_rl(self):
+        """Clear auth rate-limit bucket before each auth test."""
+        _clear_auth_bucket()
 
     def test_professor_login(self, api):
         resp = api.post(f"{BASE_URL}/api/auth/login", json={

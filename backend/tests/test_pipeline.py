@@ -31,7 +31,20 @@ API_URL = os.environ.get(
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
+def _clear_auth_bucket():
+    """Clear auth rate-limit buckets for localhost so test logins never get blocked."""
+    try:
+        import redis as _redis
+        REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+        r = _redis.from_url(REDIS_URL, decode_responses=True, socket_connect_timeout=1)
+        r.delete("rl:auth:ip:127.0.0.1")
+        r.delete("rl:auth:ip:::1")
+    except Exception:
+        pass
+
+
 def _login(email: str, password: str) -> str:
+    _clear_auth_bucket()
     resp = requests.post(f"{API_URL}/auth/login", json={"email": email, "password": password})
     assert resp.status_code == 200, f"Login failed ({email}): {resp.text}"
     return resp.json()["access_token"]

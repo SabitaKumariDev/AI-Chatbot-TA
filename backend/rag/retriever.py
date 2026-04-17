@@ -1,5 +1,6 @@
 from typing import List, Dict, Optional
 import re
+import os
 from collections import Counter
 import math
 
@@ -28,7 +29,11 @@ class HybridRetriever:
         Retrieve relevant chunks using hybrid vector + BM25 approach.
 
         Returns [] when course_id is None (no global-scope fallback).
+        Filters out chunks with cosine similarity below MIN_RETRIEVAL_SCORE
+        to prevent low-confidence results from causing hallucinations.
         """
+        MIN_SCORE = float(os.environ.get("MIN_RETRIEVAL_SCORE", "0.10"))
+
         query_embedding = self.embedding_model.encode_single(query)
         vector_results = self.vector_store.search(
             query_embedding,
@@ -37,6 +42,11 @@ class HybridRetriever:
             workspace_id=workspace_id,
         )
 
+        if not vector_results:
+            return []
+
+        # Safe fallback: filter out truly irrelevant chunks (confidence guard)
+        vector_results = [r for r in vector_results if r.get("score", 0) >= MIN_SCORE]
         if not vector_results:
             return []
 

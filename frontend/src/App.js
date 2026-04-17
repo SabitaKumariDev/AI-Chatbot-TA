@@ -153,7 +153,8 @@ function App() {
 
   // Start polling a job every 2s until terminal state.
   // Uses tokenRef.current (not authFetch) to avoid stale closure over token state.
-  const startPolling = (job_id) => {
+  // Handles 429: backs off to slower interval for 30s before resuming.
+  const startPolling = (job_id, intervalMs = 2000) => {
     if (pollIntervalsRef.current[job_id]) return; // already polling
     const interval = setInterval(async () => {
       const currentToken = tokenRef.current;
@@ -171,6 +172,13 @@ function App() {
           delete pollIntervalsRef.current[job_id];
           return;
         }
+        // 429: back off — stop current interval, restart at 10s after 30s pause
+        if (resp.status === 429) {
+          clearInterval(interval);
+          delete pollIntervalsRef.current[job_id];
+          setTimeout(() => startPolling(job_id, 10000), 30000);
+          return;
+        }
         const job = await resp.json();
         setUploadJobs(prev => prev.map(j => j.job_id === job_id ? { ...j, ...job } : j));
         if (['completed', 'failed'].includes(job.status)) {
@@ -186,7 +194,7 @@ function App() {
         clearInterval(interval);
         delete pollIntervalsRef.current[job_id];
       }
-    }, 2000);
+    }, intervalMs);
     pollIntervalsRef.current[job_id] = interval;
   };
 
@@ -243,6 +251,17 @@ function App() {
       // Read body ONCE upfront to avoid "body already used" / "clone" errors from proxy middleware
       let bodyText = null;
       try { bodyText = await response.text(); } catch { /* body unreadable */ }
+
+      // 429: upload rate limit exceeded
+      if (response.status === 429 && bodyText) {
+        let retryAfter = 3600;
+        try { retryAfter = JSON.parse(bodyText).detail?.retry_after || 3600; } catch { /* ignore */ }
+        const mins = Math.ceil(retryAfter / 60);
+        toast.error(`Upload limit reached. Please try again in ${mins} minute${mins === 1 ? '' : 's'}.`);
+        setLoading(false);
+        return;
+      }
+
       if (response.ok && bodyText) {
         const result = JSON.parse(bodyText);
         const jobEntry = {
@@ -286,6 +305,16 @@ function App() {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: formData.toString(),
       });
+
+      // 429: ingest rate limit exceeded
+      if (response.status === 429) {
+        let retryAfter = 3600;
+        try { const d = await response.json(); retryAfter = d.detail?.retry_after || 3600; } catch { /* ignore */ }
+        const mins = Math.ceil(retryAfter / 60);
+        toast.error(`URL ingestion limit reached. Please try again in ${mins} minute${mins === 1 ? '' : 's'}.`);
+        return;
+      }
+
       const result = await response.json();
       if (response.ok) {
         const jobEntry = {
@@ -335,6 +364,24 @@ function App() {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: formData.toString(),
       });
+
+      // 429: rate limit before stream starts — show inline error
+      if (response.status === 429) {
+        let retryAfter = 60;
+        try { const d = await response.json(); retryAfter = d.detail?.retry_after || 60; } catch { /* ignore */ }
+        const errMsg = `Too many questions. Please wait ${retryAfter} second${retryAfter === 1 ? '' : 's'} before asking again.`;
+        toast.error(errMsg);
+        setMessages(prev => {
+          const msgs = [...prev];
+          if (msgs[msgs.length - 1]?.streaming) {
+            msgs[msgs.length - 1] = { role: 'assistant', content: errMsg, streaming: false, citations: [], isRateLimit: true };
+          }
+          return msgs;
+        });
+        setLoading(false);
+        setIsStreaming(false);
+        return;
+      }
 
       if (!response.ok) {
         throw new Error(`Server error ${response.status}`);
@@ -809,6 +856,11 @@ function App() {
                         <Send className="w-4 h-4" />
                       </Button>
                     </form>
+                    {courses.length > 0 && !selectedCourseId && (
+                      <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded px-3 py-1.5 mt-1" data-testid="no-course-warning">
+                        No course selected — answers may be limited. Select a course above for course-specific results.
+                      </p>
+                    )}
                   </div>
                 </CardContent>
               </Card>

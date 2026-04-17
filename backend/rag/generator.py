@@ -129,7 +129,13 @@ class OpenAIGenerator(BaseGenerator):
         context_chunks: List[Dict],
     ) -> Tuple[str, List[Citation], int]:
         if not context_chunks:
-            return "No relevant materials found to answer this question.", [], 0
+            return (
+                "No relevant materials were found to answer this question. "
+                "If you recently uploaded course materials, they may still be processing — "
+                "please try again in a few moments, or ensure a course is selected.",
+                [],
+                0,
+            )
 
         if not _EMERGENT_AVAILABLE:
             raise RuntimeError(
@@ -215,7 +221,12 @@ class OpenAIGenerator(BaseGenerator):
         the Emergent universal key (sk-emergent-*) is routed correctly.
         """
         if not context_chunks:
-            yield {"delta": "No relevant materials found to answer this question."}
+            no_mat_msg = (
+                "No relevant materials were found to answer this question. "
+                "If you recently uploaded course materials, they may still be processing — "
+                "please try again in a few moments, or ensure a course is selected."
+            )
+            yield {"delta": no_mat_msg}
             yield {"done": True, "citations": [], "sources_used": 0, "tokens_used": 0}
             return
 
