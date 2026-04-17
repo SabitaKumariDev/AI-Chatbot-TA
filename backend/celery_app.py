@@ -30,4 +30,8 @@ celery_app.conf.update(
     result_expires=86400,          # 24 hours
     # Single worker for ChromaDB write safety
     worker_max_tasks_per_child=100,
+    # Connection resilience
+    broker_connection_retry_on_startup=True,
+    broker_connection_retry=True,
+    broker_connection_max_retries=3,
 )

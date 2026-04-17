@@ -231,10 +231,13 @@ async def upload_document(
         job_dict['request_id'] = get_request_id()
         await database.ingestion_jobs.insert_one(job_dict)
 
-        # Enqueue Celery task
-        process_ingestion_job.delay(job.id)
-
-        logger.info("Enqueued ingestion job %s for file %s (user=%s)", job.id, filename, current_user.email)
+        # Enqueue Celery task with graceful degradation
+        try:
+            process_ingestion_job.delay(job.id)
+            logger.info("Enqueued ingestion job %s for file %s (user=%s)", job.id, filename, current_user.email)
+        except Exception as celery_error:
+            logger.warning("Failed to enqueue Celery job %s: %s - job remains queued for manual processing", job.id, str(celery_error))
+            # Job is still in database with status 'queued', can be picked up when worker is available
         return {
             "job_id": job.id,
             "status": "queued",
@@ -289,9 +292,13 @@ async def ingest_url(
         job_dict['request_id'] = get_request_id()
         await database.ingestion_jobs.insert_one(job_dict)
 
-        process_ingestion_job.delay(job.id)
-
-        logger.info("Enqueued ingestion job %s for URL %s (user=%s)", job.id, url, current_user.email)
+        # Enqueue Celery task with graceful degradation
+        try:
+            process_ingestion_job.delay(job.id)
+            logger.info("Enqueued ingestion job %s for URL %s (user=%s)", job.id, url, current_user.email)
+        except Exception as celery_error:
+            logger.warning("Failed to enqueue Celery job %s: %s - job remains queued for manual processing", job.id, str(celery_error))
+            # Job is still in database with status 'queued', can be picked up when worker is available
         return {
             "job_id": job.id,
             "status": "queued",
