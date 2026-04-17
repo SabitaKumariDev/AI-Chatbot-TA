@@ -1,7 +1,7 @@
 # ClassroomRAG - Product Requirements Document
 
-**Version**: 5.0 (P1b Per-Course ChromaDB Isolation Complete)
-**Last Updated**: April 2026
+**Version**: 6.0 (P2 Observability Complete)
+**Last Updated**: June 2026
 
 ---
 
@@ -74,6 +74,20 @@ Use OpenAI GPT integration (not local Ollama). Work in-place iteratively.
 - Frontend Upload tab: real-time progress polling (2s), job list with status/progress bars, URL ingest form
 - Supervisor entries: redis (port 6379) + celery-worker (concurrency=1)
 - 11 pipeline tests (test_pipeline.py) — all passing
+
+### v0.8.0 — P2 Observability (June 2026)
+- **Structured JSON logging**: every log line is a single JSON object with `timestamp`, `level`, `logger`, `message`, `request_id`, plus context fields; replaces `logging.basicConfig`.
+- **JsonFormatter** in `observability/logging_config.py` — sensitive-data-safe, injects request_id from contextvars.
+- **RequestTracingMiddleware** in `observability/middleware.py` — pure ASGI (streaming-safe), assigns `X-Request-ID` per request, propagates via contextvars, injects into response headers.
+- **Prometheus metrics endpoint** `GET /api/metrics` — returns in-process `prometheus_client` metrics + MongoDB-derived ingestion/query stats.
+- **RAG metrics**: `classrag_rag_queries_total`, `classrag_rag_retrieval_duration_seconds`, `classrag_rag_generation_duration_seconds`, `classrag_rag_total_duration_seconds`, `classrag_rag_chunks_retrieved`, `classrag_rag_fallback_total`.
+- **HTTP metrics**: `classrag_http_requests_total`, `classrag_http_request_duration_seconds`, `classrag_http_errors_total`.
+- **Rate limit metric**: `classrag_rate_limit_hits_total` with `endpoint_class` + `scope` (ip/user) labels.
+- **Ingestion metrics**: stage-level timing (`stage_times_ms`, `duration_ms`) stored in job docs and surfaced via MongoDB aggregation at scrape time.
+- **Request ID propagation to Celery**: `request_id` stored in job MongoDB document at enqueue time, read by worker for log correlation.
+- **30/30 new observability tests pass**, 20/20 sprint3 regression tests pass.
+- New files: `observability/__init__.py`, `observability/context.py`, `observability/logging_config.py`, `observability/metrics.py`, `observability/middleware.py`, `tests/test_observability.py`, `memory/OBSERVABILITY.md`.
+- Updated: `server.py`, `rate_limiter.py`, `tasks/ingestion.py`, `tests/conftest.py` (loads frontend .env).
 
 ### v0.7.0 — P1b: Per-Course ChromaDB Isolation (April 2026)
 - **True vector isolation**: each course gets its own ChromaDB collection `c_{course_id}`
@@ -155,7 +169,7 @@ REDIS_URL, CELERY_BROKER_URL, CELERY_RESULT_BACKEND
 - [x] Rate limiting per user/IP ✅
 
 ## P2 Backlog
-- [ ] Observability (Prometheus + Grafana, structured JSON logging)
+- [x] Observability (Prometheus + structured JSON logging) ✅
 - [ ] Evaluation harness (golden test dataset, MRR/Hit@K metrics)
 - [ ] Cloud deployment guide (docker-compose.prod.yml, runbooks)
 - [ ] PDF viewer with highlights

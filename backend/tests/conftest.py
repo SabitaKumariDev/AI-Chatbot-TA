@@ -1,15 +1,25 @@
 """
 pytest configuration shared by all test modules.
-Sets up sys.path, and a session-scoped event loop so motor connections
-remain valid across the full test run.
+Sets up sys.path, loads .env files, and a session-scoped event loop so motor
+connections remain valid across the full test run.
 """
 import sys
 import os
 import asyncio
 import pytest
+from pathlib import Path
 
 # Add backend root to path so imports like `from rag.generator import ...` work.
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+_BACKEND_ROOT = os.path.join(os.path.dirname(__file__), "..")
+sys.path.insert(0, _BACKEND_ROOT)
+
+# Load backend .env first, then frontend .env so REACT_APP_BACKEND_URL is available
+# in any test module that reads it from os.environ.
+from dotenv import load_dotenv as _load_dotenv
+_load_dotenv(os.path.join(_BACKEND_ROOT, ".env"))
+_frontend_env = Path(_BACKEND_ROOT).parent / "frontend" / ".env"
+if _frontend_env.exists():
+    _load_dotenv(str(_frontend_env), override=False)
 
 
 @pytest.fixture(scope="session", autouse=True)
