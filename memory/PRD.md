@@ -168,9 +168,22 @@ REDIS_URL, CELERY_BROKER_URL, CELERY_RESULT_BACKEND
 ## P1 Remaining
 - [x] Rate limiting per user/IP ✅
 
-## P2 Backlog
+### v0.9.0 — P3 Evaluation Harness (Feb 2026)
+- **Golden dataset**: 10-example JSON dataset covering factual, multi_chunk, citation, no_answer, and isolation categories.
+- **Dataset format**: JSON with Pydantic schema validation in `eval/dataset.py`.
+- **Fixture seeder**: `eval/seed_eval_data.py` idempotently creates eval workspace+courses, ingests 4 fixture .txt files (ml_fundamentals, neural_networks, model_evaluation, history_of_computing) into ChromaDB+MongoDB.
+- **Retrieval metrics** (`eval/metrics.py`): Hit@1, Hit@K, MRR, source recall, isolation pass — pure functions, independently testable.
+- **Answer quality** (`eval/answer_eval.py`): keyword coverage (fraction of expected_answer_points found), no-answer accuracy, citation presence, fallback detection. Optional LLM faithfulness judge (disabled by default).
+- **Regression framework** (`eval/regression.py`): save/load/list baselines as JSON; compare current run vs baseline with configurable thresholds; non-zero exit code for CI gates.
+- **Reporter** (`eval/reporter.py`): JSON + Markdown reports with summary metrics, per-example pass/fail table, failure analysis, regression section.
+- **Runner** (`eval/runner.py`): Async orchestrator; state-safe (no singleton mutation); `retrieval_only` passes `generator=None` to `run_single()` without touching `self.generator`.
+- **CLI** (`eval/cli.py`): `seed`, `run`, `retrieval`, `compare`, `baseline list/save` commands.
+- **REST API** (`routes/eval_routes.py`): `POST /api/eval/seed`, `GET /api/eval/dataset`, `POST /api/eval/run`, `GET/POST /api/eval/baselines/{name}`, `POST /api/eval/compare`.
+- **Baseline saved**: `v1_retrieval_only` — MRR=1.0, Hit@5=1.0 against seeded fixture data.
+- **84/84 unit tests pass** (`tests/test_eval.py`).
+- New files: `eval/__init__.py`, `eval/dataset.py`, `eval/metrics.py`, `eval/answer_eval.py`, `eval/regression.py`, `eval/reporter.py`, `eval/runner.py`, `eval/cli.py`, `eval/seed_eval_data.py`, `eval/data/golden_dataset.json`, `eval/data/fixtures/*.txt`, `routes/eval_routes.py`, `tests/test_eval.py`, `memory/EVALUATION.md`.
 - [x] Observability (Prometheus + structured JSON logging) ✅
-- [ ] Evaluation harness (golden test dataset, MRR/Hit@K metrics)
+- [x] Evaluation harness (golden test dataset, MRR/Hit@K metrics) ✅
 - [ ] Cloud deployment guide (docker-compose.prod.yml, runbooks)
 - [ ] PDF viewer with highlights
 

@@ -129,8 +129,6 @@ async def run_evaluation(request: EvalRunRequest):
         )
 
     runner = _get_runner()
-    if request.retrieval_only:
-        runner.generator = None
 
     report = await runner.run_dataset(
         dataset=dataset,

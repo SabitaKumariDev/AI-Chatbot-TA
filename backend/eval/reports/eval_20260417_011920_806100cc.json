@@ -1,0 +1,119 @@
+{
+  "run_id": "eval_20260417_011920_806100cc",
+  "timestamp": "2026-04-17T01:19:24.624383+00:00",
+  "dataset_version": "1.0",
+  "config": {
+    "k": 5,
+    "retrieval_only": false,
+    "use_llm_judge": false,
+    "n_examples_requested": 2
+  },
+  "summary": {
+    "n_examples": 2,
+    "mrr": 1.0,
+    "hit_1": 1.0,
+    "hit_5": 1.0,
+    "source_recall": 1.0,
+    "isolation_pass_rate": 1.0,
+    "keyword_coverage": 1.0,
+    "no_answer_accuracy": 1.0,
+    "citation_rate": 0.5,
+    "overall_pass_rate": 1.0,
+    "by_category": {
+      "factual": {
+        "n": 1,
+        "pass_rate": 1.0,
+        "mrr": 1.0,
+        "hit_5": 1.0
+      },
+      "no_answer": {
+        "n": 1,
+        "pass_rate": 1.0,
+        "mrr": 1.0,
+        "hit_5": 1.0
+      }
+    }
+  },
+  "failure_analysis": {
+    "retrieval_miss": [],
+    "wrong_no_answer_behavior": [],
+    "low_keyword_coverage": [],
+    "isolation_failures": [],
+    "fallback_responses": [
+      "E008"
+    ]
+  },
+  "per_example": [
+    {
+      "eval_id": "E001",
+      "category": "factual",
+      "difficulty": "easy",
+      "course_ref": "eval_ml_fundamentals",
+      "course_id": "152c6404-a0c1-4184-b271-015c00dc978f",
+      "question": "What is gradient descent and how does it work?",
+      "expected_sources": [
+        "ml_fundamentals.txt"
+      ],
+      "forbidden_sources": [],
+      "expected_answer_behavior": "answer",
+      "retrieved_sources": [
+        "ml_fundamentals.txt",
+        "ml_fundamentals.txt",
+        "neural_networks.txt",
+        "neural_networks.txt",
+        "ml_fundamentals.txt"
+      ],
+      "n_chunks_retrieved": 5,
+      "hit_1": true,
+      "hit_5": true,
+      "rr": 1.0,
+      "source_recall": 1.0,
+      "isolation_pass": true,
+      "retrieval_skipped": false,
+      "answer": "Gradient descent is an **iterative optimization algorithm** used to **minimize a model\u2019s loss function** by repeatedly adjusting the model parameters in the direction that most decreases the loss (the **negative gradient**) [1].\n\nHow it works:\n- At each step, compute the gradient of the loss with respect to the parameters, then update parameters using the rule:  \n  **\u03b8 = \u03b8 \u2212 (learning_rate) \u00b7 \u2207\u03b8 Loss** [1].\n- The **learning rate** controls the step size: too large can cause **divergence**, too small makes learning **slow** [2].\n\nCommon variants:\n- **Batch gradient descent**: uses the **entire training set** for each gradient computation (stable but can be slow on large datasets) [1].\n- **Stochastic gradient descent (SGD)**: updates parameters after **each training example** (faster but noisier) [1].\n- **Mini-batch gradient descent**: uses a **small random subset** per step; a common practical compromise [2].",
+      "keyword_coverage": 1.0,
+      "no_answer_correct": true,
+      "has_citations": true,
+      "is_no_answer_response": false,
+      "is_fallback": false,
+      "llm_judge_score": null,
+      "llm_judge_reasoning": null,
+      "answer_skipped": false,
+      "overall_pass": true,
+      "latency_ms": 3800.35,
+      "error": null
+    },
+    {
+      "eval_id": "E008",
+      "category": "no_answer",
+      "difficulty": "easy",
+      "course_ref": "eval_ml_fundamentals",
+      "course_id": "152c6404-a0c1-4184-b271-015c00dc978f",
+      "question": "What is the capital of France?",
+      "expected_sources": [],
+      "forbidden_sources": [],
+      "expected_answer_behavior": "no_answer",
+      "retrieved_sources": [],
+      "n_chunks_retrieved": 0,
+      "hit_1": true,
+      "hit_5": true,
+      "rr": 1.0,
+      "source_recall": 1.0,
+      "isolation_pass": true,
+      "retrieval_skipped": false,
+      "answer": "No relevant materials were found to answer this question. If you recently uploaded course materials, they may still be processing \u2014 please try again in a few moments, or ensure a course is selected.",
+      "keyword_coverage": 1.0,
+      "no_answer_correct": true,
+      "has_citations": false,
+      "is_no_answer_response": true,
+      "is_fallback": true,
+      "llm_judge_score": null,
+      "llm_judge_reasoning": null,
+      "answer_skipped": false,
+      "overall_pass": true,
+      "latency_ms": 14.09,
+      "error": null
+    }
+  ],
+  "regression": null
+}

@@ -61,18 +61,29 @@ class EvalRunner:
 
     # ─── Single-example evaluation ────────────────────────────────────────────
 
+    # Sentinel meaning "use self.generator" — distinguishes from None (skip generation)
+    _USE_SELF_GEN = object()
+
     async def run_single(
         self,
         example: EvalExample,
         course_id: Optional[str],
         k: int = 5,
         use_llm_judge: bool = False,
+        generator=_USE_SELF_GEN,
     ) -> Dict:
         """
         Evaluate one example. Returns a per-example result dict.
 
-        If course_id is None (e.g. seed not run), retrieval returns [] and
-        retrieval metrics are marked as skipped.
+        Parameters
+        ----------
+        example     : EvalExample to evaluate.
+        course_id   : Actual course_id from manifest (None → skip retrieval).
+        k           : Top-K for retrieval metrics.
+        use_llm_judge: Run optional LLM faithfulness scoring.
+        generator   : Generator instance to use for answer generation.
+                      Pass None to run retrieval-only (no LLM calls).
+                      Defaults to None — callers should pass self.generator explicitly.
         """
         result: Dict = {
             "eval_id": example.eval_id,
@@ -140,8 +151,11 @@ class EvalRunner:
             result["isolation_pass"] = isolation_pass(retrieved_sources, example.forbidden_source_filenames)
 
             # ── Generation (optional) ─────────────────────────────────────
-            if self.generator is not None:
-                answer_text, _citations, _tokens = await self.generator.generate_answer(
+            # Resolve sentinel: _USE_SELF_GEN → use self.generator
+            # Pass None explicitly to skip generation without mutating self.generator
+            _gen = self.generator if generator is EvalRunner._USE_SELF_GEN else generator
+            if _gen is not None:
+                answer_text, _citations, _tokens = await _gen.generate_answer(
                     question=example.question,
                     context_chunks=chunks,
                 )
@@ -212,7 +226,8 @@ class EvalRunner:
         )
 
         results: List[Dict] = []
-        generator = None if retrieval_only else self.generator
+        # Compute effective generator once: None means skip generation (retrieval-only)
+        effective_generator = None if retrieval_only else self.generator
 
         for example in examples:
             course_id = manifest.get(example.course_ref)
@@ -221,6 +236,7 @@ class EvalRunner:
                 course_id=course_id,
                 k=k,
                 use_llm_judge=use_llm_judge,
+                generator=effective_generator,
             )
             results.append(result)
             logger.debug(
