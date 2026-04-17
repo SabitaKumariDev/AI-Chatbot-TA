@@ -1,42 +1,43 @@
 <analysis>**original_problem_statement:** 
-Extend the existing ClassroomRAG (React+FastAPI) repository into a 9-month scope production-grade, multi-tenant SaaS RAG/Agent system. Key additions include multi-tenant isolation (RBAC, workspaces), background ingestion pipelines (Celery/Redis), retrieval quality upgrades, persistence & monitoring, and evaluation harnesses. Use OpenAI GPT integration via Emergent LLM key instead of local Ollama.
+Extend the existing ClassroomRAG (React+FastAPI) repository into a 9-month scope production-grade, multi-tenant SaaS RAG/Agent system. Key additions include multi-tenant isolation (RBAC, workspaces), background ingestion pipelines (Celery/Redis), retrieval quality upgrades, persistence & monitoring, rate limiting, and evaluation harnesses. Use OpenAI GPT integration via Emergent LLM key instead of local Ollama.
 
 **User's preferred language**: English (INSTRUCT next agent to respond in English only)
 
 **what currently exists?** 
-A robust full-stack RAG application (React + FastAPI + MongoDB + ChromaDB). Features full async background ingestion via Redis and Celery, SSE chat streaming, and strict multi-tenant data isolation. ChromaDB now strictly isolates vector data by dynamically creating one collection per course (namespaced by workspace) instead of relying entirely on metadata filtering in a global collection.
+A robust full-stack RAG application (React + FastAPI + MongoDB + ChromaDB). Features full async background ingestion via Redis and Celery, SSE chat streaming, strict multi-tenant data isolation per course, and Redis-backed sliding window rate-limiting with graceful fallbacks.
 
 **Last working item**: 
-- **Last item agent was working:** Implementing P1b (True Vector Isolation via Per-Course ChromaDB collections) and resolving two frontend bugs (stale-closure during polling and incorrect error toast).
+- **Last item agent was working:** Implementing P1: Rate limiting per user/IP and safe fallbacks. Includes Redis-backed token bucket/sliding window, UI updates for 429 handling, and graceful degradation for missing evidence or API failures.
 - **Status:** USER VERIFICATION PENDING
 - **Agent Testing Done:** Y
-- **Which testing method agent to use?** both ( was utilized and 41/41 backend Pytest tests passed).
+- **Which testing method agent to use?** both ( was utilized and 59/59 backend Pytest tests passed).
 - **User Testing Done:** N
 
 **All Pending/In progress Issue list**: 
-None. Testing agent confirmed 100% pass rates across 41 backend isolation tests, and frontend UI logic handles polling and errors correctly. 
+None. Testing agent confirmed 100% pass rate. 
 
 **In progress Task List**: 
-None. Task P1b is fully implemented, tested, and validated.
+None. Rate limiting task is fully implemented, tested, and validated.
 
 **Upcoming and Future Tasks**
 - **Upcoming Tasks:**
-  - P2: Observability & Reliability (Structured JSON logging, Redis rate-limiting, Prometheus metrics, Grafana dashboards). (Priority: P1)
+  - P2: Observability & Reliability (Structured JSON logging, Prometheus metrics, Grafana dashboards). (Priority: P0)
 - **Future Tasks:**
-  - P3: Evaluation Harness (Build golden test dataset, evaluate retrieval metrics like MRR and answer faithfulness). (Priority: P2)
+  - P3: Evaluation Harness (Build golden test dataset, evaluate retrieval metrics like MRR and answer faithfulness). (Priority: P1)
   - P4: Cloud Deployment Setup (Production , runbooks). (Priority: P2)
-- **Refactoring Tasks:** (Priority: P1 - Highly recommended before scaling further)
-  - Break down  (Monolith) into modular routers (e.g., ).
-  - Break down  (>1000 lines) into smaller components.
+- **Refactoring Tasks:** (Priority: P0 - Highly recommended before scaling further to avoid unmaintainable monoliths)
+  - Break down  (>800 lines) into modular routers (e.g., ).
+  - Break down  (>1000 lines) into smaller functional components.
 
 **Completed work in this session**
-- Fixed frontend stale closure polling bug using  for the auth token. (DONE)
-- Fixed frontend unsupported file type error toast display logic. (DONE)
-- Implemented P1b: Workspace/Course-level ChromaDB collection isolation via dynamic collection generation (). (DONE)
-- Modified  to route chunks to specific course collections. (DONE)
-- Modified  endpoints to restrict queries strictly to allowed course collections. (DONE)
-- Fixed ChromaDB  cross-process stale cache bug. (DONE)
-- Created cross-tenant isolation backend tests (). (DONE)
+- Created  implementing Redis sliding window rate limits. (DONE)
+- Added rate limiting scopes to  (per-IP),  (per-user), and ingestion/polling endpoints in . (DONE)
+- Added safe fallbacks for missing course scopes, low-confidence retrievals, and model failures in backend. (DONE)
+- Handled HTTP 429 status codes in  with clear Toast messages and polling backoffs. (DONE)
+- Added visual no-course hint in the frontend chat interface. (DONE)
+- Configured  with configurable rate limits. (DONE)
+- Added robust backend rate limiting tests (). (DONE)
+- Installed and configured  Python package. (DONE)
 
 **Earlier issues found/mentioned but not fixed**
 None.
@@ -50,7 +51,7 @@ None.
 
 
 **Key Technical Concepts**
-React.js, FastAPI, MongoDB, ChromaDB (dynamic per-course collections), Celery, Redis, Server-Sent Events (SSE), JWT Auth, Retrieval-Augmented Generation (RAG).
+React.js, FastAPI, MongoDB, ChromaDB, Celery, Redis (Used for background broker AND sliding window rate limits), Server-Sent Events (SSE), JWT Auth, Retrieval-Augmented Generation (RAG).
 
 **key DB schema**
   - : {email, full_name, password, role}
@@ -62,14 +63,14 @@ React.js, FastAPI, MongoDB, ChromaDB (dynamic per-course collections), Celery, R
   - : {job_id, workspace_id, course_id, user_email, status, step, progress, error, document_id} 
 
 **changes in tech stack**
-- ChromaDB architecture shifted from one global collection with metadata filters to dynamic multi-collection mode (one isolated collection per course).
+-  Python package installed to support application-level rate limiting using a sliding window algorithm.
 
 **All files of reference** 
--  &  (Updated for dynamic collection isolation)
--  (Updated with auth/access checks ensuring safe collection access)
--  (Updates to vector routing)
--  (UI bug fixes for token closures and toasts)
--  (New isolation test suite)
+-  (New rate limiter implementation)
+-  (New test suite for rate limiting)
+-  (Updated to integrate the rate limiter middleware/dependencies)
+-  (Updated to handle 429 errors safely)
+-  (Updated with limits)
 
 **Areas that need refactoring**: 
 -  is bloated and requires structural decoupling.
@@ -78,21 +79,20 @@ React.js, FastAPI, MongoDB, ChromaDB (dynamic per-course collections), Celery, R
 **key api endpoints**
 -  & 
 -  &  
--  (Streams chat via SSE, heavily guarded with course access checks)
+-  (Streams chat via SSE)
 
 **Critical Info for New Agent**
-1. **ChromaDB Client Instantiation:** To solve cross-process sync issues between the main FastAPI server and background Celery workers,  now instantiates a *fresh*  inside query/stat functions rather than keeping a single global connection open. **Do not cache the client globally**, or it will fail to detect new collections created by Celery workers.
-2. **React Token Closures:** Inside , intervals (like polling) use a  pattern to ensure they always have the latest auth token. Avoid injecting  directly into dependency arrays of  setups to prevent rapid re-rendering or stale closure  errors.
-3. **Pytest Asyncio Quirks:** Continue running HTTP integration tests via synchronous  pointing to the live server (via supervisor backend instance) instead of async internal methods to avoid Motor event loop closed errors.
+1. **Redis is now a Core Dependency:** Redis is required not just for Celery, but also for standard API endpoint routing. If Redis is down, the application will fail-open gracefully for limits, but you should ensure the supervisor Redis process is healthy if troubleshooting connection issues.
+2. **Rate Limiting Mechanism:** Rate limits are tracked via a sliding window pattern in . Ensure any new endpoints use the appropriate dependency injection ().
+3. **React 429 Handling:** Frontend  calls have been wrapped to catch HTTP 429 properly without crashing, and polling backoffs are handled gracefully.
 
 **documents and test reports created in this job** 
 -  (Updated)
--  (Verified & Updated)
--  (New Report for P1b)
+-  (Updated)
+-  (New Report for Rate Limiting sprint)
 
 **Last 10 User Messages and any pending HUMAN messages** 
-- *User:* Proceed with option a. First, fix the 2 frontend bugs... After those are green, proceed immediately to P1b: Implement true vector isolation using strict per-course ChromaDB collections... Do not refactor server.py or App.js yet. (COMPLETED. Bugs fixed, isolation applied, tests authored, passing 100%.)
-- *User:* Please use ask_human tool and confirm your plan now. (COMPLETED.)
+- *User:* Proceed now with P1: rate limiting per user/IP plus safe fallbacks. Do not wait for further confirmation. Goal: Protect the app from abuse... Add safe fallbacks... (COMPLETED. Full implementation tested and verified via .)
 
 **Project Health Check:**
 - Broken: None
@@ -112,4 +112,4 @@ React.js, FastAPI, MongoDB, ChromaDB (dynamic per-course collections), Celery, R
 - Password: 
 
 **What agent forgot to execute**
-- Nothing was overlooked. The agent completed the specific requested frontend fixes, implemented P1b accurately, and comprehensively verified the functionality via .</analysis>
+- Nothing was overlooked. The task was implemented exactly to spec with 100% test pass rates.</analysis>
