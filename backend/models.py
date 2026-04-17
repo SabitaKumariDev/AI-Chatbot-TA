@@ -27,7 +27,7 @@ class UserLogin(BaseModel):
 class User(UserBase):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class Token(BaseModel):
     access_token: str
@@ -42,7 +42,7 @@ class Workspace(BaseModel):
     name: str
     description: str = ""
     owner_id: str  # user email
-    created_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 class Course(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -52,7 +52,7 @@ class Course(BaseModel):
     code: str           # e.g., "CS101"
     description: str = ""
     instructor_id: str  # user email
-    created_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 class Enrollment(BaseModel):
     """Represents a student's enrollment in a course."""
@@ -115,7 +115,7 @@ class Document(BaseModel):
     total_chunks: int
     uploaded_by: str
     course_id: Optional[str] = None
-    uploaded_at: datetime = Field(default_factory=datetime.utcnow)
+    uploaded_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     status: str = 'processing'  # 'processing', 'completed', 'failed'
 
 # ─── Conversation Models ──────────────────────────────────────────────────────
@@ -127,8 +127,8 @@ class Conversation(BaseModel):
     title: str            # first 60 chars of first question
     course_id: Optional[str] = None
     message_count: int = 0
-    created_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
-    updated_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    updated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 class ConversationMessage(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -138,7 +138,7 @@ class ConversationMessage(BaseModel):
     content: str
     citations: Optional[List[Dict]] = None   # only for assistant messages
     tokens_used: Optional[int] = None
-    created_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 # ─── RAG Models ───────────────────────────────────────────────────────────────
 
@@ -161,7 +161,7 @@ class QueryResponse(BaseModel):
     sources_used: int
     conversation_id: Optional[str] = None
     query_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 # ─── Admin Models ─────────────────────────────────────────────────────────────
 
@@ -175,7 +175,7 @@ class QueryLog(BaseModel):
     sources_used: int
     latency_ms: float
     token_count: Optional[int] = None
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     found_answer: bool = True
 
 class UsageStats(BaseModel):

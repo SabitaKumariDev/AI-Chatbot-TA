@@ -42,13 +42,6 @@ from auth import (
     get_current_user, require_professor, get_user_by_email
 )
 
-# Import parsers — used by Celery tasks (kept for backward compat imports)
-# from ingestion.pdf_parser import extract_text_from_pdf   # now in tasks/ingestion.py
-# from ingestion.docx_parser import extract_text_from_docx
-# from ingestion.pptx_parser import extract_text_from_pptx
-# from ingestion.txt_parser import extract_text_from_txt
-# from ingestion.web_parser import extract_text_from_url
-
 # Import RAG components
 from rag.embeddings import create_embedding_model
 from rag.vector_store import VectorStore
